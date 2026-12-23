@@ -32,7 +32,7 @@ The agreed initializer target is a neutral, functional project scaffold with one
 - [x] Publish the 2.0.0 baseline and verify the public HTTPS Quick Start pin with a fresh project and `npm ci`.
 - [x] Implement and test optional home and nested routes, shared JSON, content-versioned CSS, component CSS export and opt-in SEO and Open Graph output for 2.1.0.
 - [x] Document flexible component content, structural review and design decisions for unspecified states.
-- [ ] Verify the final public 2.1.0 commit with a fresh HTTPS install, matching Docker image, [runtime integration tests](../docker/runtime/README.md#complete-test-coverage-host-plus-container), Starter Kit and synthetic importer workflow. Update the public Quick Start pin after verification.
+- [x] Verify the [2.1.0 Quick Start pin](../README.md#quick-start-shorty-210) with a fresh anonymous HTTPS install, matching Docker image, [runtime integration tests](../docker/runtime/README.md#complete-test-coverage-host-plus-container), Starter Kit and synthetic importer workflow.
 
 The release target is macOS Apple Silicon. Other native platforms remain unverified and are outside this release gate.
 

@@ -27,20 +27,22 @@ Build with your own components and use the [Shorty Starter Kit](https://github.c
 - **Image optimisation.** Opt in to responsive WebP variants at build time while keeping the original source images.
 - **Static output.** Build HTML, CSS, JavaScript, assets, and an XML sitemap. The generated site can be hosted without Shorty, PHP, Node.js, or Docker.
 
-### Shorty Core 2.1.0 release candidate
+### What’s new in Shorty Core 2.1.0
 
 Choose a home page with `site.homePage`, publish individual pages at directory URLs with `publicPath` and share content through `data/shared.json`. Opt in to canonical and Open Graph tags with `{{ shorty_seo() }}`. Production stylesheet URLs now include a content hash. Use `npm exec -- shorty build --component-css` to export styles for rendered components alongside the usual bundle. See [routing, metadata and CSS output](docs/04-data-and-rendering.md#initial-implemented-build-convention).
 
-## Quick Start: Shorty 2.0.0
+<a name="quick-start-shorty-200"></a>
+
+## Quick Start: Shorty 2.1.0
 
 You need Git with HTTPS access to GitHub, Node.js 24 or later, npm 10.2.0 or later, and a running Docker Engine. The commands below use Mise to select Node.js 24.22.2. PHP and Composer are provided by the Docker build environment. The workflow has been verified on macOS with Apple Silicon.
 
 ### Initialise a project
 
-This example installs the published **2.0.0** baseline used by the Figma Importer. The 2.1.0 candidate is not yet available through this pin. Start with a new website directory. `shorty init` creates a minimal page and an editable grid foundation, installs Shorty in the project, and records the exact Git commit in the npm lockfile.
+This example installs **Shorty Core 2.1.0** from a verified public Git commit over HTTPS. No GitHub login is required. Start with a new website directory. `shorty init` creates a minimal page and an editable grid foundation, installs Shorty in the project, and records the exact Git commit in the npm lockfile.
 
 ```sh
-export SHORTY_CORE_COMMIT=d8945c69f9a0f3283aefbf5a23a39e92377c3747
+export SHORTY_CORE_COMMIT=a3749d58821ec74871874a7ce1436e56e9e65e0e
 SHORTY_BOOTSTRAP_DIR="$(mktemp -d)"
 SHORTY_SITE_DIR="$HOME/Sites/my-shorty-site"
 
@@ -54,6 +56,8 @@ mkdir "$SHORTY_SITE_DIR" &&
     "$SHORTY_BOOTSTRAP_DIR/bin/shorty.js" init "$SHORTY_SITE_DIR" &&
   cd "$SHORTY_SITE_DIR"
 ```
+
+If `init` detects an older npm on your system, run `export PATH="$(mise where node@24.22.2)/bin:$PATH"` in the same shell. Retry `init` and run the remaining commands without the `mise exec node@24.22.2 --` prefix.
 
 Set `site.url` in `shorty.config.json` to the canonical HTTP(S) base URL of your website before validating or building. Shorty uses it to generate absolute sitemap URLs.
 
@@ -69,7 +73,7 @@ mise exec node@24.22.2 -- npm exec -- shorty build
 mise exec node@24.22.2 -- npm exec -- shorty serve
 ```
 
-The build writes to `dist/` by default. Preview the site at [http://127.0.0.1:3000/](http://127.0.0.1:3000/) and open [the Component Page](http://127.0.0.1:3000/components.html) as you add components. Press Ctrl+C to stop the server. Project commands use the locally built image.
+The build writes to `dist/` by default. Preview the site at [http://127.0.0.1:3000/](http://127.0.0.1:3000/) and open [the Component Page](http://127.0.0.1:3000/components.html) as you add components. If port 3000 is busy, run `export SHORTY_PORT=4173` before starting the server and use port 4173 in both URLs. Press Ctrl+C to stop the server. Project commands use the locally built image.
 
 ## Documentation
 

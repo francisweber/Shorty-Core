@@ -50,9 +50,9 @@ The existing `shorty.lock.json` compatibility path may be removed only after the
 
 ## Pinned implementation and remaining work
 
-- The current Docker Runtime implementation pins Node.js `24.22.2`, npm `12.2.2`, PHP `8.5.12`, Composer `2.11.1`, Twig `3.30.0`, AJV `8.20.0`, and Sass `1.108.2`; the Dockerfile pins its Node and PHP base-image digests. Final production qualification of these pins and native validation across the target platforms remain outstanding.
+- The current Docker Runtime implementation pins Node.js `24.22.2`, npm `12.2.2`, PHP `8.5.12`, Composer `2.11.1`, Twig `3.30.0`, AJV `8.20.0`, and Sass `1.108.2`; the Dockerfile pins its Node and PHP base-image digests. The 2.1.0 Quick Start was verified on macOS with Apple Silicon. Other native platforms remain unverified.
 - The host Node.js/npm minimums and preflight behavior are implemented as Node.js `>=24` and npm `>=10.2.0`; broader platform validation of these host requirements remains part of the platform test matrix.
-- The host CLI package in this candidate is version `2.1.0`. The separate Runtime npm manifest remains `0.1.0`; image identity uses the host CLI version plus the full locked Git commit.
+- The host CLI package in the [verified Quick Start](../../README.md#quick-start-shorty-210) is version `2.1.0`. The separate Runtime npm manifest remains `0.1.0`; image identity uses the host CLI version plus the full locked Git commit.
 - Project configuration requires an absolute HTTP(S) `site.url` for validation and builds. `shorty init` leaves an explicit empty placeholder, and older projects must add their actual site URL before using these commands.
 - How the project-local launcher is exposed consistently across shells without a global installation.
 - Whether Docker Compose is needed internally or the launcher should use the Docker CLI directly.
