@@ -80,7 +80,7 @@ function writeImageVariants(context, outputs, stage) {
     if (!context) return;
     const entries = requestedImages(context, outputs).filter((entry) => entry.format !== "svg");
     if (!context.publishOriginals) {
-        const texts = outputs.map((page) => ({ file: `${page.pageId}.html`, text: page.html }));
+        const texts = outputs.map((page) => ({ file: page.route.filename, text: page.html }));
         function walk(directory) {
             for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
                 const file = path.join(directory, entry.name);

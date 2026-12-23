@@ -131,6 +131,8 @@ test("host launcher loads without AJV, Sass, PHP, or Composer modules", () => {
 
 test("host launcher accepts supported commands and rejects invalid arguments", () => {
     assert.deepEqual(parseCommand(["validate"]), { command: "validate", args: [] });
+    assert.deepEqual(parseCommand(["build", "--component-css"]), { command: "build", args: ["--component-css"] });
+    assert.ok(parseCommand(["build", "--component-css", "--component-css"]).error);
     assert.deepEqual(parseCommand(["serve", "4177"]), { command: "serve", args: ["4177"] });
     assert.deepEqual(parseCommand(["component:create", "feature-grid", "--with-js"]), {
         command: "component:create",
@@ -652,7 +654,7 @@ test("runtime image is derived from the exact locked Git commit", (context) => {
 
     for (const resolved of [
         `git+ssh://git@github.com/other/Shorty-Core.git#${commit}`,
-        `git+ssh://git@github.com/francisweber/Shorty-2.0.git#${commit}`,
+        `git+ssh://git@github.com/francisweber/Shorty-Core-other.git#${commit}`,
         `git+https://example.invalid/https://github.com/francisweber/Shorty-Core.git#${commit}`,
         "git+ssh://git@github.com/francisweber/Shorty-Core.git#abc"
     ]) {
@@ -715,7 +717,8 @@ test("image build reports failure and verifies a successful local image", async 
 
 test("Docker arguments safely mount Unicode paths and only publish serve on loopback", () => {
     const root = path.join(os.tmpdir(), "Shorty Website, über uns");
-    const common = buildDockerArgs({ command: "build", args: [], projectRoot: root, image: "shorty-runtime:test", platform: "win32", uid: undefined, gid: undefined });
+    const common = buildDockerArgs({ command: "build", args: ["--component-css"], projectRoot: root, image: "shorty-runtime:test", platform: "win32", uid: undefined, gid: undefined });
+    assert.deepEqual(common.slice(-3), ["shorty-runtime:test", "build", "--component-css"]);
     assert.ok(common.includes(`type=bind,source=${root.replace(/,/g, "\\,")},target=/workspace`));
     assert.ok(!common.includes("--publish"));
     assert.ok(!common.includes("--user"));

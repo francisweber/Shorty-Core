@@ -48,7 +48,9 @@ Shorty Core owns the complete configuration lifecycle: locating the project root
 
 Core creates one normalized project context and passes it to all participating modules. No module may independently read the configuration, apply defaults, or resolve project paths. This keeps path semantics consistent across the CLI, component registry, data loader, renderer, and build pipeline.
 
-The configuration describes project identity, the absolute HTTP(S) base URL in `site.url`, and directory layout. The base URL is required for validation and builds; initialization leaves it empty as an explicit placeholder, and Shorty never guesses a domain. Dependency manifests, tool versions, content, and component contracts remain in their respective files and systems.
+The configuration describes project identity, the absolute HTTP(S) base URL in `site.url`, an optional home page and the directory layout. The base URL is required for validation and builds; initialization leaves it empty as an explicit placeholder, and Shorty never guesses a domain. Dependency manifests, tool versions, content, and component contracts remain in their respective files and systems.
+
+The build resolves each page once for file output, relative asset URLs, sitemap entries and optional SEO metadata. Page IDs and source paths stay stable. The [rendering contract](04-data-and-rendering.md#initial-implemented-build-convention) covers shared data, nested routes and component stylesheet export. Both CSS outputs reuse the same compiled fragments and build transaction.
 
 ## 2.3 Core responsibilities
 
@@ -110,6 +112,8 @@ Shorty remains JavaScript-library-neutral. Prefer native browser APIs and vanill
 
 A generated static frontend can be used as the visual and structural reference when integrating a project into React, Vue, Angular, or another application. The integrator implements the target-specific components, data bindings, and runtime behaviour. Native framework output is not a v1 requirement and does not justify a pluggable renderer architecture now.
 
+Preserve the [component boundaries](03-component-system.md#34-component-boundaries-and-partials) during integration, including independent placement, data ownership and composition relationships. If the target requires merging, splitting or fixing the placement of a unit, document the affected mapping, the reason and how the impact was checked. The target's implementation may use its own templates, data bindings and runtime.
+
 ## 2.7 Build-time and runtime data
 
 These modes must be kept conceptually separate:
@@ -137,7 +141,7 @@ ADR-0014 makes Docker the standard environment for Shorty validation, builds, an
 
 Each website project pins Shorty through its public GitHub dependency and `package-lock.json`. The local Runtime image is associated with that Shorty version and Git commit. The developer builds or refreshes it explicitly with `shorty image build`; `validate`, `build`, and `serve` do not trigger an automatic image build or pull. Website files stay on the host and are mounted into the container, and build output is written back to the host project.
 
-Mise was the initial toolchain decision and remains as a migration artifact; it is not an alternative standard workflow. The Shorty 2.0.0 release target is macOS Apple Silicon, where the Docker implementation has been exercised. Native support for macOS Intel, Windows, and Linux has not been established; those platforms are possible later expansions and must not be presented as supported before testing. Apache and a database are not required for the static-site workflow. The generated website is independent of Shorty and the development environment at runtime.
+Mise can select a host Node.js version. Docker remains the standard runtime. The supported platform is macOS Apple Silicon, where the Docker implementation has been exercised. Native support for macOS Intel, Windows, and Linux has not been established; those platforms are possible later expansions and must not be presented as supported before testing. Apache and a database are not required for the static-site workflow. The generated website is independent of Shorty and the development environment at runtime.
 
 ## 2.10 Developer and AI-agent interface
 
@@ -186,7 +190,7 @@ shorty init [project-directory]
 
 Square brackets in documentation indicate an optional argument; they are not typed in the actual command.
 
-Initialization creates the project configuration and source structure, installs Shorty as a local dependency from the selected public Git commit, and writes a neutral, working scaffold with one minimal example page and a small base stylesheet. It does not generate a styleguide, prebuilt UI components, or a Starter Kit.
+Initialization creates the project configuration and source structure, installs Shorty as a local dependency from the selected public Git commit, and writes a neutral, working scaffold with one minimal example page and the editable SCSS Grid Foundation. It does not generate a styleguide, prebuilt UI components, or a Starter Kit.
 
 The resulting project:
 
@@ -205,7 +209,7 @@ The following describes the implemented ownership and installation model followi
 
 - The Core provides the Component Page, Component Inspector, and one-time installation mechanism. The Starter Kit supplies project resources as an independently maintained extension of a Shorty project.
 - The existing Shorty Component Contract governs all Starter-Kit components. Twig composition and page-local instance data follow [ADR-0008](decisions/ADR-0008-component-instances-and-page-local-content.md). External AI tools use the same contracts and project workflow described in [ADR-0013](decisions/ADR-0013-external-ai-agent-compatibility.md).
-- The installation includes the required Starter-Kit Foundation and lets the user select additional components. Existing resources are protected from overwrite. Installed resources become project files. The installation has no ongoing package management, synchronization, or automatic updates.
+- The installer includes the catalog’s required resources and lets the user select components. Existing resources are protected from overwrite. Installed resources become project files. The installation has no ongoing package management, synchronization, or automatic updates.
 - Development pages and Inspector resources are excluded from production builds. [ADR-0014](decisions/ADR-0014-docker-only-standard-environment.md) continues to govern runtime operations, validation, builds, and the development server.
 
 The installer accepts local sources. Direct installation from Git remains open. See [Starter-Kit installation](08-starter-kit-installation.md).
@@ -218,7 +222,7 @@ shared guidance is [Component system, shared conventions](03-component-system.md
 its technical requirements are distinct from semantic recommendations and project
 choices. Each component's `dataSchema` alone defines valid instance data.
 
-The independent Starter Kit provides reference components, project tokens/grid
+The independent Starter Kit provides reference components, design values
 and representative examples. The independent Figma workflow interprets semantic
 roles, masters and source evidence, generates individual templates/styles/data,
 and derives project tokens/layouts. Recognition and derivation can require agent

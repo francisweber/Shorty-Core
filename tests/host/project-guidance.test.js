@@ -30,7 +30,7 @@ test('packed Core restores its guide and contracts after a fresh project clone a
  const packed=JSON.parse(run('npm',['pack','--json','--ignore-scripts','--pack-destination',pack],root));
  const result=Array.isArray(packed)?packed[0]:packed['shorty-cli'];
  const paths=new Set(result.files.map(f=>f.path));
- for(const name of ['CONVENTIONS.md','docs/03-component-system.md','docs/04-data-and-rendering.md','docs/07-project-configuration.md','docs/decisions/ADR-0013-external-ai-agent-compatibility.md','docs/decisions/ADR-0015-figma-to-shorty-agent-independent-design-integration.md']) assert.ok(paths.has(name),name);
+ for(const name of ['CONVENTIONS.md','THIRD-PARTY-NOTICES.md','docs/assets/shorty-core-workflow.svg','src/core/render/seo-metadata.php','docs/03-component-system.md','docs/04-data-and-rendering.md','docs/07-project-configuration.md','docs/decisions/ADR-0013-external-ai-agent-compatibility.md','docs/decisions/ADR-0015-figma-to-shorty-agent-independent-design-integration.md']) assert.ok(paths.has(name),name);
  assert.ok(!paths.has('AGENTS.md'));assert.ok(![...paths].some(p=>p.startsWith('tests/')||p.startsWith('projects/')));
  const project=path.join(dir,'project');assert.equal(createProjectScaffold(project,()=>{},()=>{}).code,0);
  fs.writeFileSync(path.join(project,'package.json'),JSON.stringify({name:'guidance-check',private:true,dependencies:{'shorty-cli':'file:'+path.join(pack,result.filename)}}));

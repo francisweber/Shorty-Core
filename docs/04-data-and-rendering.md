@@ -14,15 +14,16 @@ The source could change in a later, concrete integration, provided the normalize
 
 The first implementation uses JSON as the content source.
 
-Each page keeps its page template and its associated data together in one page directory. The template defines the page structure and component order. A page-level `page.json` stores general page metadata, while the `components/` subdirectory contains the editorial data for each concrete component instance.
-
-For example:
+The page ID links the template to its data. The template controls composition and order. The page JSON holds metadata, while each file-backed component instance has its own JSON file.
 
 ```text
 pages/
 └── home/
-    ├── home.tpl
-    └── data/
+    └── home.tpl
+data/
+├── shared.json (optional)
+└── pages/
+    └── home/
         ├── page.json
         └── components/
             ├── gallery-main.json
@@ -62,18 +63,51 @@ The page data structure is not a rigid, universally prescribed content model. Pr
 
 ### Initial implemented build convention
 
-The first platform build implementation uses `pages/<page-id>/<page-id>.tpl` for each page template and `data/pages/<page-id>/page.json` for its page context. Component instance files use `data/pages/<page-id>/components/<instance-id>.json`. The `shorty build` command discovers page directories, requires the matching template and page JSON, validates page metadata and component instances referenced by literal `component('<type>', '<instance>')` calls, and writes `<page-id>.html` files to the configured output directory. SCSS for used components is compiled into `assets/shorty.css`; their optional JavaScript modules are copied with local JavaScript dependencies and loaded from page-specific native ES-module entry points. The configured project `assets/` tree is copied under `assets/` in the configured output directory; non-partial SCSS files are compiled beside their source-relative paths there and linked into every page. Global JavaScript is copied with its relative files and may be included by page templates. The build also writes `sitemap.xml` to the configured output directory. Sitemap locations use the required absolute HTTP(S) `site.url` and each discovered page's existing `<page-id>.html` output path.
+The first platform build implementation uses `pages/<page-id>/<page-id>.tpl` for each page template and `data/pages/<page-id>/page.json` for its page context. Component instance files use `data/pages/<page-id>/components/<instance-id>.json`. The `shorty build` command discovers page directories, requires the matching template and page JSON, validates page metadata and component instances actually rendered through `component()`, and writes `<page-id>.html` files to the configured output directory by default. SCSS for used components is compiled into `assets/shorty.css`; their optional JavaScript modules are copied with local JavaScript dependencies and loaded from page-specific native ES-module entry points. The configured project `assets/` tree is copied under `assets/` in the configured output directory; non-partial SCSS files are compiled beside their source-relative paths there and linked into every page. Global JavaScript is copied with its relative files and may be included by page templates. The build also writes `sitemap.xml` to the configured output directory. The build and sitemap share the same page output mapping.
 
-Optional shared data may be organized in a project-level data area when the same information is genuinely reused across pages. Its structure is chosen by the project rather than imposed by Shorty. The exact shared-data loading lifecycle remains to be defined.
+Put project-wide content in an optional `shared.json` in the configured data directory (normally `data/shared.json`). The file must contain a JSON object. Shorty reads it once per build and exposes it as `shared` in page templates, layouts, and the development showcase. Without the file, `shared` is empty. The file is validated by `shorty validate` and is a source file, not a published asset.
+
+Page data remains under `page`. To pass shared content to a component, use the existing direct-data form, for example `{{ component('contact', shared.contact, 'footer-contact') }}`. The component receives the supplied fields under `data` and validates them against its existing schema. Page-local instance files and their two-argument calls remain supported.
+
+With optional `site.homePage`, the selected internal page ID keeps its existing template and data paths. The build writes only `index.html` for that page. Its public URL is the website base `site.url` with a trailing slash, including any deployment subpath. Other pages keep their existing output paths. Validate and build reject an unknown home page ID or a collision with a separate `index` page. In local development, `/` serves `index.html` and returns 404 if that file is missing. Projects without `site.homePage` retain the existing preview fallback. Explicit links and canonical tags are rendered as authored.
+
+Figma Importer workflows that opt in to `site.homePage` must update generated-output checks and reports that assume `<page-id>.html`. Their review overview must use a separate path so it cannot collide with the website’s `dist/index.html`. Existing imports can keep their output paths by omitting `site.homePage`.
+
+A non-home page may set `publicPath` in its `page.json`, for example `"/references/example/"`. The build writes `references/example/index.html` without an additional `<page-id>.html` for that page. The development server serves the trailing-slash URL. The sitemap appends the same path to `site.url`, including any deployment subpath. Output checks in external tools must account for both optional routing settings.
+
+Shorty adjusts generated CSS, module and `image()` URLs for the output directory depth. For URLs authored in page templates and layouts, `assetBase` is an empty string at the output root and a relative prefix on nested pages. For example, `{{ assetBase }}assets/images/logo.svg` becomes `../../assets/images/logo.svg` at `/references/example/`. Components that need project-authored URLs can receive them as data. Shorty leaves explicit links, canonical tags and asset references in authored markup as written.
+
+In production, Shorty appends a content-derived `?v=<hash>` to stylesheet links it generates for the component bundle, compiled project SCSS, and copied project CSS. The version is computed from the final CSS bytes, so unchanged output keeps the same URL. CSS filenames and relative paths inside the stylesheets stay the same. Development builds and references written directly in templates keep their existing URLs. When publishing a build, deploy the assets before switching the HTML to the new versions.
+
+### Individual component CSS
+
+Run `npm exec -- shorty build --component-css` to also write `assets/component-<id>.css` inside the configured production output directory. The ID comes from the registered component directory. Shorty emits a file for each component actually rendered in the build, including nested components, and writes an empty file if a used component emits no CSS. The additional output uses the same Sass compilation and asset paths as `assets/shorty.css`. The existing bundle and stylesheet links in generated pages stay the same.
+
+A consuming system can load the individual files in the same component ID order as the bundle (ascending JavaScript `localeCompare` order), then load the usual global stylesheets in their existing order, including the project Foundation where applicable. When using the individual files, omit the bundle from that page. Keep the structure under `assets/` so relative paths resolve to the same files. Individual exports contain the CSS produced by each component entry point, including CSS from its Sass imports. The export covers rendered components and uses the existing component IDs as the file mapping.
+
+The opt-in build reports collisions with project assets at the generated paths. Each successful build replaces the output directory, removing exports for unused components and, when run without the option, all previously generated individual stylesheets. A failed build retains the last successful output.
+
+### Optional SEO and Open Graph metadata
+
+To opt in, place `{{ shorty_seo() }}` once in the base layout's `<head>` and remove the corresponding hand-authored tags from that layout. Layouts without this call keep their existing metadata and canonical tags. The synthetic component showcase has no public SEO URL.
+
+- **Title and description** resolve in order from `page.seo.title` and `page.seo.description`, the existing `page.title` and `page.description`, then `shared.seo.title` and `shared.seo.description`. Each field falls back independently. The renderer omits absent title and description fields.
+- **Canonical and `og:url`** use the same public route and `site.url` as the sitemap, including the home page, custom paths and deployment subpaths.
+- **Sharing image** comes from `page.seo.image` or `shared.seo.image`. A page image replaces the entire shared object. Supply `url`, positive integer pixel dimensions `width` and `height`, and nonempty descriptive `alt` text. Absolute HTTP(S) URLs and deployment-relative asset paths such as `assets/social/cover.jpg` are accepted. A single leading slash on a local path still resolves under the deployment base. Use a published asset with the supplied dimensions.
+- **Open Graph** is emitted when a resolved Open Graph title, public URL and valid sharing image are available. The type is `website`. For each of `title` and `description`, Shorty first looks in `page.seo.openGraph`, then in `shared.seo.openGraph`, then uses the corresponding resolved SEO value. Set either field independently. These overrides affect only the social tags. If no description resolves, Shorty omits `og:description`. Explicit values must be nonempty strings. The [Open Graph text schema](../schemas/page-data.schema.json#/$defs/openGraphText) describes the opt-in object for tooling.
+
+SEO values used by the helper are validated during rendering. Errors identify the page and field and preserve the last successful build. `shorty validate` keeps its existing scope. Schema.org JSON-LD remains open for later work.
 
 ### Sitemap and indexing
 
-Automatic XML sitemap generation is part of every successful build. The project configuration must provide an absolute HTTP(S) base URL as `site.url`; initialization deliberately uses an empty placeholder that must be replaced before validation or build. Shorty derives sitemap entries from discovered pages, not navigation, and uses the existing `<page-id>.html` paths. Each page is included by default. In `data/pages/<page-id>/page.json`, optional `sitemap: false` excludes that page, while `noindex: true` emits `<meta name="robots" content="noindex">` and excludes the page regardless of `sitemap`. The sitemap is written inside the build staging output and promoted with the rest of the output, so a failed build retains the last successful output. URL components are encoded and XML special characters escaped.
+Automatic XML sitemap generation is part of every successful build. The project configuration must provide an absolute HTTP(S) base URL as `site.url`; initialization deliberately uses an empty placeholder that must be replaced before validation or build. Shorty derives sitemap entries from discovered pages and their public paths, independently of navigation. Each page is included by default. In `data/pages/<page-id>/page.json`, optional `sitemap: false` excludes that page, while `noindex: true` emits `<meta name="robots" content="noindex">` and excludes the page regardless of `sitemap`. The sitemap is written inside the build staging output and promoted with the rest of the output, so a failed build retains the last successful output. URL components are encoded and XML special characters escaped.
 
-Navigation data is maintained separately from page discovery. Internal navigation destinations refer to stable page IDs and are resolved to output URLs during the build. Other destinations use URLs, which may point to external websites or local assets. Navigation menus are explicitly authored and are not generated automatically from the page list.
+`shorty serve` sends `X-Robots-Tag: noindex` on HTML responses. Assets, redirects and the live-reload event stream keep their own headers. This HTTP policy applies at serve time. Configure the equivalent header at the hosting layer for statically hosted previews.
+
+Navigation data is maintained separately from page discovery. Project-authored navigation uses explicit URLs for internal pages, external websites, and local assets. Automatic resolution of navigation references remains a future design described in [ADR-0012](decisions/ADR-0012-navigation-link-model.md).
 
 
-### Multilingual pages and page data
+### Future direction: multilingual pages and page data
 
 A logical page has a stable identity across language versions, while its content, URL/slug, and language-specific metadata may differ. A page does not have to exist in every configured language. The page template may be shared across language versions when the composition is the same; if a language genuinely needs a different composition, a language-specific template override may be considered. Missing content must not silently be copied from another language.
 
@@ -98,7 +132,7 @@ data/
 
 The precise language configuration, URL strategy, canonical and hreflang generation, and multilingual sitemap details remain to be specified during implementation. The architecture must preserve the distinction between a logical page and its language-specific representation.
 
-### Navigation data and language resolution
+### Future direction: navigation data and language resolution
 
 Navigation is a registered component and is included at the layout, page, or component level, depending on its purpose. Global navigation instances are referenced by the layout configuration; page-specific navigation is included by the page template; a component may include a navigation component as part of its own composition. All use the same component system.
 
@@ -112,7 +146,7 @@ Navigation items may refer to stable logical page IDs or explicit URLs. An inter
 
 Shorty should distinguish between data that is required for a valid build and data that is optional. Missing optional values, optional component features, or optional navigation positions must not cause runtime template errors or stop the build. Components should use documented defaults where appropriate, omit optional markup when data is absent, or render a safe empty state.
 
-Build diagnostics have different severities:
+The proposed diagnostic categories are:
 
 - **Error:** required or structurally invalid input prevents Shorty from producing a valid result. An error may stop the build when continuing would produce broken or misleading output.
 - **Warning:** a problem should be reviewed, but the build can continue safely.

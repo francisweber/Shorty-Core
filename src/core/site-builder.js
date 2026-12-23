@@ -45,7 +45,8 @@ function readComponentRegistry(project) {
     }));
 }
 
-function renderPage(project, pageId, template, page, registry, previewSource, images = null) {
+function renderPage(project, { pageId, page, template, route, previewSource }, registry, shared, images) {
+    const deploymentBase = resolveDeploymentBase(project);
     const input = JSON.stringify({
         projectRoot: project.root,
         nodeBinary: process.execPath,
@@ -53,6 +54,10 @@ function renderPage(project, pageId, template, page, registry, previewSource, im
         previewSource,
         images: images ? { catalog: images.catalog } : null,
         page,
+        shared,
+        deploymentBase: deploymentBase.href,
+        publicUrl: previewSource === undefined ? resolvePublicUrl(deploymentBase, route) : null,
+        assetBase: route.assetBase,
         pageId,
         dataRoot: project.paths.data.absolute,
         components: Object.fromEntries(Object.entries(registry).map(([id, { template, schema, name }]) => [
@@ -90,7 +95,7 @@ function renderPage(project, pageId, template, page, registry, previewSource, im
     return output;
 }
 
-function renderComponentsPage(project, registry, images = null) {
+function renderComponentsPage(project, registry, shared, images) {
     const pageId = COMPONENTS_PAGE_ID;
     const instanceRoot = path.join(project.paths.data.absolute, "pages", pageId, "components");
     const variantsRoot = path.join(project.paths.layouts.absolute, pageId);
@@ -168,7 +173,9 @@ function renderComponentsPage(project, registry, images = null) {
 </html>`;
     const page = { entries, sitemap: false };
     const template = path.join(project.paths.pages.absolute, pageId, "components.tpl");
-    return { pageId, page, inspector: true, ...renderPage(project, pageId, template, page, registry, source, images) };
+    const route = resolvePageOutput(pageId, page);
+    return { pageId, page, route, inspector: true,
+        ...renderPage(project, { pageId, page, template, route, previewSource: source }, registry, shared, images) };
 }
 
 function readPageData(project, pageId, { required = true } = {}) {
@@ -187,14 +194,65 @@ function readPageData(project, pageId, { required = true } = {}) {
     return page;
 }
 
-function validateProjectPages(project) {
+function readSharedData(project) {
+    const sharedPath = path.join(project.paths.data.absolute, "shared.json");
+    const file = fs.lstatSync(sharedPath, { throwIfNoEntry: false });
+    if (!file) return {};
+    if (!file.isFile()) throw new Error(`Gemeinsame Daten müssen eine reguläre Datei sein: ${sharedPath}`);
+    const shared = readJson(sharedPath, "Gemeinsame Daten");
+    if (!shared || typeof shared !== "object" || Array.isArray(shared)) {
+        throw new Error(`Gemeinsame Daten müssen ein JSON-Objekt sein: ${sharedPath}`);
+    }
+    return shared;
+}
+
+function readProjectPages(project, { required = true } = {}) {
     const pagesRoot = project.paths.pages.absolute;
-    if (!fs.existsSync(pagesRoot)) return 0;
-    const pageIds = fs.readdirSync(pagesRoot, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name);
-    for (const pageId of pageIds) readPageData(project, pageId, { required: false });
-    return pageIds.length;
+    const pageIds = fs.existsSync(pagesRoot)
+        ? fs.readdirSync(pagesRoot, { withFileTypes: true })
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => entry.name)
+            .sort((a, b) => a.localeCompare(b))
+        : [];
+    const { homePage } = project.config.site;
+    if (homePage !== undefined && !pageIds.includes(homePage)) {
+        throw new Error(`site.homePage verweist auf eine unbekannte Seite: '${homePage}'.`);
+    }
+    const assigned = new Map();
+    return pageIds.map((pageId) => {
+        if (!PAGE_ID_PATTERN.test(pageId)) throw new Error(`Ungültige Seiten-ID: ${pageId}`);
+        const page = readPageData(project, pageId, { required });
+        const route = resolvePageOutput(pageId, page, homePage);
+        const previous = assigned.get(route.filename);
+        if (previous !== undefined) {
+            throw new Error(`Ausgabekollision für ${route.filename}: Seiten '${previous}' und '${pageId}'.`);
+        }
+        assigned.set(route.filename, pageId);
+        return { pageId, page, route };
+    });
+}
+
+function validateProjectPages(project) {
+    readSharedData(project);
+    return readProjectPages(project, { required: false }).length;
+}
+
+function resolvePageOutput(pageId, page, homePage) {
+    const publicPath = page?.publicPath;
+    if (publicPath !== undefined) {
+        if (pageId === homePage || publicPath.startsWith("/assets/")) {
+            throw new Error(`publicPath '${publicPath}' ist für Seite '${pageId}' nicht zulässig (Startseite oder reservierter Asset-Pfad).`);
+        }
+        const directory = publicPath.slice(1);
+        return {
+            filename: `${directory}index.html`,
+            urlPath: directory,
+            assetBase: "../".repeat(directory.split("/").length - 1),
+        };
+    }
+    if (pageId === homePage) return { filename: "index.html", urlPath: "./", assetBase: "" };
+    const filename = `${pageId}.html`;
+    return { filename, urlPath: encodeURIComponent(filename), assetBase: "" };
 }
 
 function withNoindexRobotsMeta(html) {
@@ -228,27 +286,35 @@ function escapeXml(value) {
         .replace(/'/g, "&apos;");
 }
 
-function createSitemap(project, outputs) {
+function resolveDeploymentBase(project) {
     const base = new URL(project.config.site.url);
     if (!base.pathname.endsWith("/")) base.pathname += "/";
+    return base;
+}
+
+function resolvePublicUrl(base, route) {
+    return new URL(route.urlPath, base).href;
+}
+
+function createSitemap(project, outputs) {
+    const base = resolveDeploymentBase(project);
     const entries = outputs
         .filter(({ page }) => page.sitemap !== false && page.noindex !== true)
-        .map(({ pageId }) => {
-            const location = new URL(`${encodeURIComponent(pageId)}.html`, base).href;
+        .map(({ route }) => {
+            const location = resolvePublicUrl(base, route);
             return `  <url>\n    <loc>${escapeXml(location)}</loc>\n  </url>`;
         });
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>\n`;
 }
 
 function compileStyles(registry, componentIds, componentAssetPrefix = "") {
-    const css = componentIds
-        .map((componentId) => sass.compile(registry[componentId].stylesheet, {
+    return componentIds.map((id) => ({
+        id,
+        css: sass.compile(registry[id].stylesheet, {
             style: "compressed",
-            loadPaths: [path.dirname(registry[componentId].stylesheet)],
-        }).css.replace(/url\((['"]?)(?:\.\/)?assets\//g, `url($1${componentAssetPrefix}components/${componentId}/assets/`))
-        .filter(Boolean)
-        .join("\n");
-    return css;
+            loadPaths: [path.dirname(registry[id].stylesheet)],
+        }).css.replace(/url\((['"]?)(?:\.\/)?assets\//g, `url($1${componentAssetPrefix}components/${id}/assets/`),
+    }));
 }
 
 function collectFiles(root) {
@@ -311,12 +377,10 @@ function processProjectAssets(project, outputRoot, development, omitted = new Se
     return stylesheets;
 }
 
-function addAssetReferences(html, pageId, componentStylesheet, scriptComponents, globalStylesheets) {
+function addAssetReferences(html, { pageId, route }, componentStylesheet, scriptComponents, globalStylesheets) {
     let output = html;
-    const stylesheetLinks = [
-        ...(componentStylesheet ? [`<link rel="stylesheet" href="${componentStylesheet}">`] : []),
-        ...globalStylesheets.map((href) => `<link rel="stylesheet" href="${href}">`),
-    ];
+    const stylesheetLinks = [...(componentStylesheet ? [componentStylesheet] : []), ...globalStylesheets]
+        .map((href) => `<link rel="stylesheet" href="${route.assetBase}${href}">`);
     if (stylesheetLinks.length > 0) {
         const links = stylesheetLinks.join("\n");
         output = /<\/head\s*>/i.test(output)
@@ -325,7 +389,7 @@ function addAssetReferences(html, pageId, componentStylesheet, scriptComponents,
     }
 
     if (scriptComponents.length > 0) {
-        const script = `<script type="module" src="assets/pages/${pageId}.js"></script>`;
+        const script = `<script type="module" src="${route.assetBase}assets/pages/${pageId}.js"></script>`;
         output = /<\/body\s*>/i.test(output)
             ? output.replace(/<\/body\s*>/i, `${script}\n</body>`)
             : `${output}\n${script}`;
@@ -333,34 +397,53 @@ function addAssetReferences(html, pageId, componentStylesheet, scriptComponents,
     return output;
 }
 
-function writeAssets(project, registry, outputs, outputRoot, development, omitted = new Set()) {
+function writeAssets(project, registry, outputs, outputRoot, { development, componentCss, omitted }) {
     const usedComponents = [...new Set(outputs.filter((page) => !page.inspector).flatMap((page) => page.componentIds))]
         .sort((a, b) => a.localeCompare(b));
     const preview = outputs.find((page) => page.inspector);
     const assetsRoot = path.join(outputRoot, "assets");
     const globalStylesheets = processProjectAssets(project, outputRoot, development, omitted);
+    const stylesheetHref = (href) => {
+        if (development) return href;
+        const contents = fs.readFileSync(path.join(outputRoot, href));
+        const version = crypto.createHash("sha256").update(contents).digest("hex").slice(0, 16);
+        return `${href}?v=${version}`;
+    };
+    const sharedStylesheets = globalStylesheets.shared.map(stylesheetHref);
 
+    const styles = compileStyles(registry, usedComponents);
+    if (componentCss && !development) {
+        for (const { id, css } of styles) {
+            const asset = `assets/component-${id}.css`;
+            const target = path.join(outputRoot, asset);
+            if (pathExists(target)) {
+                throw new Error(`Asset-Konflikt: '${asset}' ist bereits belegt (Komponente '${id}').`);
+            }
+            fs.writeFileSync(target, css ? css + "\n" : "", { encoding: "utf8", flag: "wx" });
+        }
+    }
     const bundles = [
-        ["shorty.css", compileStyles(registry, usedComponents)],
-        ["preview/shorty.css", preview ? compileStyles(registry, preview.componentIds, "../") : ""],
+        ["shorty.css", styles],
+        ["preview/shorty.css", preview ? compileStyles(registry, preview.componentIds, "../") : []],
     ];
     const componentStylesheets = new Map();
-    for (const [file, css] of bundles) {
+    for (const [file, fragments] of bundles) {
+        const css = fragments.map((fragment) => fragment.css).filter(Boolean).join("\n");
         if (!css.trim()) continue;
         const outputPath = path.join(assetsRoot, file);
         fs.mkdirSync(path.dirname(outputPath), { recursive: true });
         fs.writeFileSync(outputPath, css + "\n", "utf8");
-        componentStylesheets.set(file, `assets/${file}`);
+        componentStylesheets.set(file, stylesheetHref(`assets/${file}`));
     }
 
     for (const page of outputs) {
         const scripts = page.componentIds.filter((componentId) => fs.existsSync(registry[componentId].script));
         page.html = addAssetReferences(
             page.html,
-            page.pageId,
+            page,
             componentStylesheets.get(page.inspector ? "preview/shorty.css" : "shorty.css"),
             scripts,
-            page.inspector ? [...globalStylesheets.shared, ...globalStylesheets.preview] : globalStylesheets.shared
+            page.inspector ? [...sharedStylesheets, ...globalStylesheets.preview] : sharedStylesheets
         );
         if (scripts.length > 0) {
             fs.mkdirSync(path.join(assetsRoot, "pages"), { recursive: true });
@@ -660,34 +743,30 @@ function promoteOutput(project, outputContext, transaction, paths) {
     writeTransaction(paths.journalPath, transaction);
 }
 
-function buildProject(project, { development = false } = {}) {
+function buildProject(project, { development = false, componentCss = false } = {}) {
     const outputContext = resolveSafeOutput(project);
     recoverOutputTransaction(project, outputContext);
 
     const pagesRoot = project.paths.pages.absolute;
     if (!fs.existsSync(pagesRoot)) throw new Error(`Seitenverzeichnis fehlt: ${project.paths.pages.relative}`);
 
-    const registry = readComponentRegistry(project);
-    const images = createImageContext(project, registry);
-    const pages = fs.readdirSync(pagesRoot, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-        .sort((a, b) => a.localeCompare(b));
+    const pages = readProjectPages(project);
     if (!development && pages.length === 0) throw new Error("Keine Seiten gefunden.");
 
+    const shared = readSharedData(project);
+    const registry = readComponentRegistry(project);
+    const images = createImageContext(project, registry);
     const outputs = [];
-    for (const pageId of pages) {
-        if (!PAGE_ID_PATTERN.test(pageId)) throw new Error(`Ungültige Seiten-ID: ${pageId}`);
+    for (const entry of pages) {
+        const { pageId, page } = entry;
         const template = path.join(pagesRoot, pageId, `${pageId}.tpl`);
         if (!fs.existsSync(template) || !fs.statSync(template).isFile()) {
             throw new Error(`Seitentemplate fehlt: ${path.relative(project.root, template)}`);
         }
 
-        const page = readPageData(project, pageId);
-        const { html, componentIds, imageSources } = renderPage(project, pageId, template, page, registry, undefined, images);
+        const { html, componentIds, imageSources } = renderPage(project, { ...entry, template }, registry, shared, images);
         outputs.push({
-            pageId,
-            page,
+            ...entry,
             componentIds,
             imageSources,
             html: page.noindex === true ? withNoindexRobotsMeta(html) : html,
@@ -698,7 +777,7 @@ function buildProject(project, { development = false } = {}) {
         if (fs.existsSync(path.join(pagesRoot, COMPONENTS_PAGE_ID))) {
             console.warn("Komponentenübersicht ausgelassen: Der Projektpfad für 'components' ist bereits belegt.");
         } else {
-            outputs.push(renderComponentsPage(project, registry, images));
+            outputs.push(renderComponentsPage(project, registry, shared, images));
         }
     }
 
@@ -721,10 +800,12 @@ function buildProject(project, { development = false } = {}) {
         fs.mkdirSync(paths.stagePath);
         const omitted = new Set(images && !images.publishOriginals
             ? requestedImages(images, outputs).filter((entry) => entry.format !== "svg").map((entry) => entry.file) : []);
-        writeAssets(project, registry, outputs, paths.stagePath, development, omitted);
+        writeAssets(project, registry, outputs, paths.stagePath, { development, componentCss, omitted });
         writeImageVariants(images, outputs, paths.stagePath);
-        for (const { pageId, html, inspector } of outputs) {
-            fs.writeFileSync(path.join(paths.stagePath, `${pageId}.html`),
+        for (const { route, html, inspector } of outputs) {
+            const target = path.join(paths.stagePath, route.filename);
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.writeFileSync(target,
                 inspector ? wrapInspector(html, paths.stagePath, project) : html, "utf8");
         }
         fs.writeFileSync(path.join(paths.stagePath, "sitemap.xml"), createSitemap(project, outputs), { encoding: "utf8" });

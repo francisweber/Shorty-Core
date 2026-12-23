@@ -15,8 +15,8 @@ This command is independent of the Starter-Kit catalog and does not change `shor
 ## Optional Starter-Kit
 
 The [Shorty Starter Kit](https://github.com/francisweber/Shorty-Starter-Kit)
-is a public development preview without a formal release. Its current catalog
-includes buttons, icons, and form controls. Its source is distributed under the
+is released separately. Its main branch includes buttons, icons, form controls
+and a slider. Check the catalog at your chosen Kit revision before selecting components. Its source is distributed under the
 [Starter Kit MIT License](https://github.com/francisweber/Shorty-Starter-Kit/blob/main/LICENSE).
 Keep the Kit's license and copyright notice with the Kit source you redistribute.
 

@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-11-10
 
+> **Implementation status:** This ADR describes the accepted design. Current projects author navigation in their templates and component data using explicit URLs. The Core does not yet resolve logical page references in navigation or implement the proposed multilingual navigation and diagnostics.
+
 ## Context
 
 A Shorty project may use several navigation experiences: global site navigation, footer and service navigation, language selection, floating utility/navigation panels, page-specific sidebars or in-page jump links, and navigation embedded inside another component. These should not become separate technical systems. Navigation must remain independent of automatic page discovery and sitemap generation, support multiple languages, and allow each project to control presentation and interaction through its components.
@@ -69,4 +71,4 @@ Missing optional navigation positions, optional attributes, classes, and other o
 - Menus can vary by language while continuing to reference stable logical page identities.
 - Missing optional language-specific content does not prevent a successful build and is never silently borrowed from another language.
 - Navigation remains independent of page discovery and XML sitemap generation.
-- The exact layout configuration schema, navigation JSON Schema, and detailed asset/component diagnostic policies remain implementation work.
+- The exact layout configuration schema, navigation JSON Schema, and detailed asset/component diagnostic policies remain open for a future implementation or extension.

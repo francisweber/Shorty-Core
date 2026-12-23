@@ -62,7 +62,7 @@ Verwendung:
 
   npm exec -- shorty init [project-directory]
   npm exec -- shorty validate
-  npm exec -- shorty build
+  npm exec -- shorty build [--component-css]
   npm exec -- shorty serve [port]
   npm exec -- shorty install foundation
   npm exec -- shorty install starter-kit --source <verzeichnis> [--all | --components <ids>]
@@ -135,7 +135,14 @@ function parseCommand(argv, env = process.env) {
         return { command, args };
     }
 
-    if (["validate", "build", "component:list"].includes(command)) {
+    if (command === "build") {
+        if (args.length > 1 || (args.length === 1 && args[0] !== "--component-css")) {
+            return { error: "Fehler: build benötigt keine zusätzlichen Argumente außer der optionalen Angabe --component-css." };
+        }
+        return { command, args };
+    }
+
+    if (["validate", "component:list"].includes(command)) {
         if (args.length > 0) {
             return { error: `Fehler: ${command} benötigt keine zusätzlichen Argumente.` };
         }

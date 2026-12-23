@@ -33,17 +33,18 @@ function injectLiveReload(html) {
         : `${html}\n${snippet}`;
 }
 
-function resolveRequestPath(requestPath, outputRoot) {
+function resolveRequestPath(requestPath, outputRoot, homePage) {
     let decoded;
     try {
         decoded = decodeURIComponent(requestPath);
     } catch {
         return null;
     }
+    if (decoded.includes("\0") || decoded.includes("\\")) return null;
 
     if (decoded === "/") {
         const indexPath = path.join(outputRoot, "index.html");
-        if (fs.existsSync(indexPath)) return indexPath;
+        if (homePage !== undefined || fs.existsSync(indexPath)) return indexPath;
         const homePath = path.join(outputRoot, "home.html");
         if (fs.existsSync(homePath)) return homePath;
         const firstPage = fs.existsSync(outputRoot)
@@ -55,11 +56,13 @@ function resolveRequestPath(requestPath, outputRoot) {
     }
 
     const relativePath = decoded.replace(/^\/+/, "");
-    let candidate = path.resolve(outputRoot, relativePath);
+    const candidate = path.resolve(outputRoot, relativePath);
     if (!isInside(outputRoot, candidate)) return null;
 
-    if (!path.extname(candidate)) candidate += ".html";
-    return candidate;
+    if (decoded.endsWith("/") && fs.statSync(candidate, { throwIfNoEntry: false })?.isDirectory()) {
+        return path.join(candidate, "index.html");
+    }
+    return path.extname(candidate) ? candidate : `${candidate}.html`;
 }
 
 function watchTree(root, onChange, watchers, watchedDirectories) {
@@ -148,8 +151,17 @@ function startDevelopmentServer(project, options = {}) {
             return;
         }
 
-        const filePath = resolveRequestPath(requestUrl.pathname, outputRoot);
-        if (!filePath || !isInside(outputRoot, filePath) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+        const filePath = resolveRequestPath(requestUrl.pathname, outputRoot, project.config.site.homePage);
+        if (!filePath || !isInside(outputRoot, filePath) || !fs.statSync(filePath, { throwIfNoEntry: false })?.isFile()) {
+            if (/^(?:\/[a-z0-9][a-z0-9-]*)+$/.test(requestUrl.pathname)) {
+                const directoryUrl = `${requestUrl.pathname}/`;
+                const indexPath = resolveRequestPath(directoryUrl, outputRoot);
+                if (fs.statSync(indexPath, { throwIfNoEntry: false })?.isFile()) {
+                    response.writeHead(308, { Location: directoryUrl + requestUrl.search });
+                    response.end();
+                    return;
+                }
+            }
             response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
             response.end("Not found\n");
             return;
@@ -159,6 +171,7 @@ function startDevelopmentServer(project, options = {}) {
         response.writeHead(200, {
             "Content-Type": MIME_TYPES[extension] || "application/octet-stream",
             "Cache-Control": "no-cache",
+            ...(extension === ".html" ? { "X-Robots-Tag": "noindex" } : {}),
         });
         if (extension === ".html") {
             response.end(injectLiveReload(fs.readFileSync(filePath, "utf8")));

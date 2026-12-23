@@ -1,6 +1,6 @@
 {
   "name": "shorty-cli",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "CLI for the Shorty frontend development system",
   "type": "commonjs",
   "private": true,
@@ -19,6 +19,8 @@
     "src/**",
     "schemas/**",
     "CONVENTIONS.md",
+    "THIRD-PARTY-NOTICES.md",
+    "docs/assets/shorty-core-workflow.svg",
     "docs/**/*.md"
   ],
   "bin": {

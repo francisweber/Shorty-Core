@@ -14,7 +14,7 @@ Use the published [Shorty Figma Importer](https://github.com/francisweber/Shorty
 
 ### Start from scratch
 
-Build with your own components and use the [Shorty Starter Kit](https://github.com/francisweber/Shorty-Starter-Kit) for reusable UI such as buttons, icons, and form controls. The kit is a separately maintained public development preview with no formal release yet. See the [Starter Kit guide](docs/08-starter-kit-installation.md#optional-starter-kit) for local installation and reuse details.
+Build with your own components and use the [Shorty Starter Kit](https://github.com/francisweber/Shorty-Starter-Kit) for reusable UI such as buttons, icons, and form controls. The kit is released separately. Its main branch also includes a scroll-snap slider. See the [Starter Kit guide](docs/08-starter-kit-installation.md#optional-starter-kit) for local installation and reuse details.
 
 ![The Shorty Figma Importer and Starter Kit both lead to Shorty Core for composition, preview, validation, and build of a CMS-independent frontend.](docs/assets/shorty-core-workflow.svg)
 
@@ -27,13 +27,17 @@ Build with your own components and use the [Shorty Starter Kit](https://github.c
 - **Image optimisation.** Opt in to responsive WebP variants at build time while keeping the original source images.
 - **Static output.** Build HTML, CSS, JavaScript, assets, and an XML sitemap. The generated site can be hosted without Shorty, PHP, Node.js, or Docker.
 
+### Shorty Core 2.1.0 release candidate
+
+Choose a home page with `site.homePage`, publish individual pages at directory URLs with `publicPath` and share content through `data/shared.json`. Opt in to canonical and Open Graph tags with `{{ shorty_seo() }}`. Production stylesheet URLs now include a content hash. Use `npm exec -- shorty build --component-css` to export styles for rendered components alongside the usual bundle. See [routing, metadata and CSS output](docs/04-data-and-rendering.md#initial-implemented-build-convention).
+
 ## Quick Start: Shorty 2.0.0
 
 You need Git with HTTPS access to GitHub, Node.js 24 or later, npm 10.2.0 or later, and a running Docker Engine. The commands below use Mise to select Node.js 24.22.2. PHP and Composer are provided by the Docker build environment. The workflow has been verified on macOS with Apple Silicon.
 
 ### Initialise a project
 
-The public Core commit below is also the pin used by the Figma Importer. Start with a new website directory. `shorty init` creates a minimal page and an editable grid foundation, installs Shorty in the project, and records the exact Git commit in the npm lockfile.
+This example installs the published **2.0.0** baseline used by the Figma Importer. The 2.1.0 candidate is not yet available through this pin. Start with a new website directory. `shorty init` creates a minimal page and an editable grid foundation, installs Shorty in the project, and records the exact Git commit in the npm lockfile.
 
 ```sh
 export SHORTY_CORE_COMMIT=d8945c69f9a0f3283aefbf5a23a39e92377c3747
@@ -69,6 +73,7 @@ The build writes to `dist/` by default. Preview the site at [http://127.0.0.1:30
 
 ## Documentation
 
+- [Development conventions](CONVENTIONS.md) for developers and external agents
 - [Component system and Inspector](docs/03-component-system.md) and [shared Grid Foundation](docs/decisions/ADR-0018-shared-layout-foundation.md)
 - [Project configuration](docs/07-project-configuration.md) and [data and rendering](docs/04-data-and-rendering.md)
 - [CLI commands and contracts](docs/06-machine-readable-tooling-contracts.md#610-initial-command-surface) and [Docker runtime](docker/runtime/README.md)

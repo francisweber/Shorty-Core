@@ -168,6 +168,10 @@ Component templates use Twig. Components receive explicit data and must not depe
 
 Use the documented metadata and JSON Schema contracts. Do not invent competing metadata formats.
 
+Use the [component boundary criteria](docs/03-component-system.md#34-component-boundaries-and-partials) when deciding whether content belongs in a component, a composition or an existing template.
+
+Define the [supported content combinations](docs/03-component-system.md#required-fields-and-flexible-content) when designing the component. Identify the smallest meaningful example and justify each required field independently of the design mockup.
+
 ## 9. CLI conventions
 
 Follow ADR-0003 and the documented CLI contract.
@@ -194,7 +198,7 @@ Before changing files:
 2. Inspect the relevant implementation, tests and documentation.
 3. Identify affected files and dependencies.
 4. Explain the proposed approach and any architectural implications.
-5. Execute authorized technical work autonomously. Bundle only material unresolved design/content/function questions; obtain a decision before fundamental architecture/contract changes, substantial new dependencies or scope expansion. Do not request approval solely because work spans several files.
+5. Execute authorized technical work autonomously. Check the actual contracts, test your assumptions and report unresolved risks. Never infer design approval from a successful build. Bundle only material unresolved design/content/function questions; obtain a decision before fundamental architecture/contract changes, substantial new dependencies or scope expansion. Do not request approval solely because work spans several files.
 
 During implementation:
 
@@ -279,14 +283,28 @@ Establish one project SCSS foundation covering recurring design tokens, typograp
 
 The raster must actually govern its intended content, not merely appear in an unused stylesheet or Inspector overlay. No mandatory 12-column system, fixed outside dimensions or universal breakpoint choice is imposed. Source design, intrinsic layout and explicit project decisions determine values. Keep semantic heading levels separate from visual typography roles. See the shared-conventions section of docs/03-component-system.md for technical conventions rather than defining competing component schemas here.
 
+Where design guidance is missing, prefer the project's existing design patterns, grid and layout mechanisms. In the project acceptance notes, clearly identify any significant design decisions made during implementation to fill those gaps.
+
 ### Component page is a deliverable
 
 Before declaring a project component library complete, provide valid representative example data for every registered component using `data/pages/components/components/<id>.json` and, where needed, `layouts/components/<id>.tpl`. Reuse real templates/helper calls; do not maintain alternative showcase implementations. Cover actual structural/state variants without duplicating examples solely for different content. Render project color tokens and typography roles through the existing showcase facilities, including any documented missing fonts/media.
 
 Open the development component page over HTTP: verify that components actually render, rather than only registry headings appearing. Verify Inspector visibility/reset/persistence and the project grid through the existing `[data-guide-grid]` hook where applicable. Demonstrate narrow/wide parents and meaningful content growth. A registered component count, an empty auto-generated overview or a successful build alone is not this acceptance. Production must omit development resources. No Inspector fork or new editor.
 
+### Structural acceptance
+
+Review the source and representative rendered pages alongside visual and functional acceptance. Record the evidence and any deliberate exceptions in the existing project acceptance notes.
+
+- Check that independently positionable content has a component or explicit composition boundary, including single-use areas. For representative units, verify through the page composition or an existing preview that they can be placed, reordered or omitted without changes to unrelated components. Check that grouping follows shared editorial meaning or a deliberate layout relationship.
+- Check that suitable content or UI components and the Grid Foundation are reused. For a new specialized component or layout rule, explain the contract or layout requirement that existing code cannot meet.
+- Check that component templates, styles, optional scripts and data contracts have a clear owner. Verify that representative variants have explicit inputs and that styles or behaviour work in their intended context without accidental page-specific dependencies.
+- Check representative content combinations against the schema, Twig output and styles. Compare full and minimum valid content, omit optional groups and exercise both sides of relevant field dependencies. For collections, check zero, one and several items as applicable. Expect validation errors for invalid inputs and safe output for allowed empty states. Scale these checks to the component's actual features.
+- For a subsequent integration, compare the target composition with the source boundaries and record any justified departures as described in the [integration conventions](docs/02-architecture.md#integration-into-frontend-frameworks).
+
 ### Functional and production acceptance
 
 Interpret clear UI semantics as native HTML with CSS and local JavaScript only where required. Keep local interaction/data presentation separate from missing business/backend requirements. Reuse actual child components through the validating helper; includes remain partials. Test labels, keyboard/focus, independent instances, optional/long data and transitions from missing to supplied real values/targets. A screenshot is not functional acceptance. Figma-specific link/control policies belong to the importer's existing production ADR, not a second Core rulebook.
+
+Compare full and reduced examples in narrow and wide containers on the component page and in representative page layouts. Check reading width, image sizing, empty space, heading hierarchy, accessible names and keyboard operation where applicable.
 
 Run relevant validation/build/tests; compare source evidence and rendered output; check overflow, clipping and actual image delivery. Components own layout-based sizes, alt text, crop and loading; use the existing optional Core image pipeline, not a parallel encoder. Preserve sources and pin versions for reproducible outputs. Establish the foundation and usable component page before claiming complete page delivery; report deliberate exceptions. Never equate unresolved placeholders with a production-ready integration.

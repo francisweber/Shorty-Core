@@ -28,5 +28,5 @@ Shorty uses Twig as its initial HTML template renderer. The frontend developer s
 - Page markup and ordering remain visible and explicit in the templates.
 - Long editorial content stays out of page templates and can be split into manageable JSON files.
 - The same component type can be used repeatedly on a page with independent content.
-- The complete page/global data loading lifecycle and exact page-template naming remain implementation details to define.
+- The optional `shared.json` in the configured data directory is loaded once per build as `shared` in page and layout templates. A component receives selected shared data explicitly through the existing direct-data form of `component()` defined in ADR-0008. Page-local instance files remain supported.
 - A future visual editor would require a deliberate additional design; it is not implied by this decision.

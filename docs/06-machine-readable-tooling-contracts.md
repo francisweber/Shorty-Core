@@ -13,11 +13,11 @@ Metadata v1 and embedded schemas are binding implemented interfaces; semantic gu
 1. A component has one authoritative, machine-readable metadata file.
 2. JSON Schema is the authoritative definition of valid component-instance data.
 3. Component identity is derived from its project path, not duplicated in metadata.
-4. The CLI exposes the same operations to humans and external tools.
-5. Machine-readable output has a documented structure and stable diagnostic codes.
-6. Validation is available independently of rendering and building.
-7. Human-readable output remains the default; machine-readable output is explicitly requested.
-8. A contract change must be deliberate and versioned. Unknown major contract versions must not be silently interpreted as the current version.
+4. Developers and external tools share the same documented commands. The CLI currently produces human-readable text.
+5. Machine-readable results and stable diagnostic codes are future interface goals.
+6. Independent validation of proposed instances without rendering is a future capability.
+7. Text is the default. Explicit JSON output is not implemented.
+8. Metadata v1 is versioned. Future CLI contracts should be versioned separately.
 
 ## 6.2 Component identity and files
 
@@ -106,7 +106,7 @@ Example:
 - `metadataVersion` must be supported by the running Shorty version.
 - Required string properties must not be empty or whitespace-only.
 - `dataSchema` must be a valid JSON Schema using the JSON Schema 2020-12 dialect.
-- Component-instance JSON is validated against `dataSchema`.
+- Component-instance JSON referenced by templates is validated against `dataSchema` during `shorty build`.
 - Unknown metadata properties are rejected in v1.
 - The component ID is derived from the directory name; a conflicting manually declared ID is not possible because the metadata shape does not contain one.
 
@@ -114,7 +114,7 @@ The exact allowed category vocabulary is project-defined in v1. Shorty may displ
 
 ## 6.4 Component discovery result
 
-Discovery returns a normalized registry entry. Consumers must use this result rather than independently reconstructing component information from directory contents.
+Internal discovery uses a normalized registry entry. This is not a public JSON CLI response. Consumers must use this result rather than independently reconstructing component information from directory contents.
 
 A valid entry contains:
 
@@ -136,6 +136,8 @@ The component-system document's “Direct data, nesting and render identity” s
 AJV validation remains independent of Twig, but selecting the actual instances requires rendering. `component:validate` and project `validate` check definitions/configuration, not all possible direct/file-backed data. The build validates the instances it actually renders; errors identify the type, file or scoped render identity and failing data path.
 
 ## 6.6 CLI output modes
+
+Sections 6.6–6.9 describe proposals. For implemented component exit codes see section 6.13.
 
 Human-readable output is the default. Commands that support machine-readable output accept:
 
@@ -215,7 +217,7 @@ Diagnostic codes are stable API. Wording in `message` may improve over time with
 
 ## 6.9 Exit codes
 
-The initial process exit-code convention is:
+The proposed general exit-code convention is:
 
 | Exit code | Meaning |
 |---|---|
@@ -234,9 +236,9 @@ The following commands define the intended public interface. The implementation 
 |---|---|---|
 | `shorty component:list` | Discover and list registered components | Text output implemented; JSON output planned |
 | `shorty component:validate <id>` | Validate one component's metadata, files, and contract | Text output implemented; JSON output planned |
-| `shorty validate` | Validate project configuration, existing page-level sitemap properties, and component metadata/file structure | Text output implemented; page-property and metadata schemas validated; template-referenced component instance traversal and JSON output not implemented |
+| `shorty validate` | Check configuration, page metadata, output routes, shared data and component definitions | Text output. Rendered instances and opt-in SEO are checked during the build. |
 | `shorty init [directory]` | Create the neutral project scaffold and pin Shorty from the public Git repository to a full commit | Text output implemented; JSON output planned |
-| `shorty build` | Generate static HTML pages, assets, and sitemap | Twig HTML, page/component instance schema validation, component/global SCSS, copied project assets, component ES modules, and XML sitemap implemented; JSON output not implemented |
+| `shorty build [--component-css]` | Generate pages, assets and sitemap | Validates rendered instances and optional SEO metadata. The flag also exports [individual component stylesheets](04-data-and-rendering.md#individual-component-css). Text output only. |
 | `shorty serve [port]` | Build, serve locally, and rebuild on source changes | Text output implemented; JSON output planned |
 | `shorty component:create <id>` | Create a component scaffold | Text output implemented; JSON output planned |
 | `shorty image build` | Build and verify the local Shorty Runtime image explicitly | Implemented; no implicit build or download from ordinary project commands |
@@ -247,14 +249,29 @@ Existing command names remain subject to ADR-0003. Adding JSON output must not c
 
 ## 6.11 Compatibility and evolution
 
-- Metadata and CLI result envelopes are independently versioned.
+Metadata v1 is implemented. For proposed CLI envelopes and diagnostic codes, the following rules apply only if those interfaces are introduced.
+
+- Version CLI result envelopes independently of component metadata.
 - Adding an optional property is normally a compatible change.
 - Removing or changing the meaning/type of a required property is a breaking contract change.
 - Diagnostic codes are stable; message text is not a machine interface.
 - Unsupported major contract versions produce an actionable error rather than best-effort interpretation.
 - External tools should tolerate unknown optional properties and should not assume undocumented fields.
 
+## 6.12 Deliberately deferred
 
+The following are not fixed by this initial contract:
+
+- Component variants and their schema.
+- Preview/default data format and whether it lives in metadata or a separate file.
+- Dependency declarations and asset dependency graphs.
+- A fixed category taxonomy.
+- Exact discovery continuation policy after invalid components.
+- Complete diagnostic code catalogue.
+- Exact command-specific `data` payloads.
+- Whether JSON output is supported by every command in the first implementation.
+
+These details should be resolved through implementation and tests, while preserving the stable principles. The proposed JSON envelope remains subject to review.
 
 ## 6.13 Current CLI implementation — component commands
 
@@ -303,21 +320,6 @@ The CLI integration tests cover scaffold contents, optional JavaScript generatio
 ### Current scope and limitations
 
 The implemented commands currently provide human-readable terminal output. Project-wide `validate`, static-site `build`, and explicit Runtime image management are implemented as listed in the command table above. Component metadata and page sitemap properties are schema-validated; component-instance data is checked during build. The `--format json` output mode and the versioned JSON result envelope in sections 6.6–6.8 remain contract targets and are not yet implemented.
-
-## 6.12 Deliberately deferred
-
-The following are not fixed by this initial contract:
-
-- Component variants and their schema.
-- Preview/default data format and whether it lives in metadata or a separate file.
-- Dependency declarations and asset dependency graphs.
-- A fixed category taxonomy.
-- Exact discovery continuation policy after invalid components.
-- Complete diagnostic code catalogue.
-- Exact command-specific `data` payloads.
-- Whether JSON output is supported by every command in the first implementation.
-
-These details should be resolved through implementation and tests, without weakening the stable principles and envelope defined here.
 
 ## 6.14 Current CLI implementation — project initialization
 

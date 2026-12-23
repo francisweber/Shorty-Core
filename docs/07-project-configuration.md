@@ -143,11 +143,18 @@ The `project` object requires:
 |---|---|---|
 | `name` | non-empty string | Human-readable project name |
 
-The `site` object requires:
+The `site` object supports:
 
 | Property | Type | Meaning |
 |---|---|---|
-| `url` | absolute HTTP(S) URL | Base URL for sitemap entries; credentials, query strings, and fragments are not accepted |
+| `url` | absolute HTTP(S) URL, required | Base URL for sitemap entries; credentials, query strings, and fragments are not accepted |
+| `homePage` | existing internal page ID, optional | Publishes the selected page as `index.html` and uses the website base URL for its sitemap entry |
+
+For example, `"homePage": "home"` keeps the template at `pages/home/home.tpl` and the page data at `data/pages/home/page.json`. With `"url": "https://example.com/portfolio/"`, deploy the output directory at `/portfolio/`. The public home page is then `https://example.com/portfolio/`. Pages without an explicit assignment use `<page-id>.html`. If a separate page would already write `index.html`, selecting a different home page causes an output collision. Explicit links and canonical tags remain project-owned.
+
+Set `"publicPath": "/references/example/"` in a page's `page.json` to publish it at that directory URL relative to `site.url`. Each segment starts with a lowercase ASCII letter or digit and may also contain hyphens. Both slashes are required. The root is controlled by `site.homePage`, and `/assets/` is reserved for assets. Duplicate output paths and custom paths on the configured home page are rejected by validation and build.
+
+An optional `shared.json` at the root of the configured data directory supplies the [shared Twig context](04-data-and-rendering.md#initial-implemented-build-convention). The location follows `paths.data` and needs no additional setting.
 
 Optional top-level property:
 
@@ -269,11 +276,3 @@ Do not edit that installation or depend on a local Core checkout. Project-specif
 conventions stay in existing project documentation. Core-maintenance-only rules
 are explicitly scoped in the shared guide. Guidance files are not website assets
 and are not emitted into dist.
-
-Verification (2026-12-03): 140 Core tests discovered, 139 passed, zero failures;
-the opt-in Docker-E2E was not enabled (one skip, existing local mount blocker).
-Two new host tests exercise fresh entry generation, existing file/directory and
-valid/dangling symlink preservation, actual npm-pack contents, and restoring the
-guide/contracts using offline npm ci in a fresh local Git clone of a fixture.
-The installation test uses a local package tarball to test unpublished source;
-it does not claim a new remote Git installation or Docker-E2E qualification.

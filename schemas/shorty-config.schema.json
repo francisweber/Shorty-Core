@@ -32,6 +32,11 @@
             { "pattern": "^https?://" }
           ],
           "description": "Absolute HTTP(S) base URL used to create sitemap locations. Empty string is only the initializer placeholder and must be replaced before project commands."
+        },
+        "homePage": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "description": "Optional existing page ID served at the website base URL and written as index.html."
         }
       },
       "required": ["url"],

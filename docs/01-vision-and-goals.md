@@ -25,7 +25,7 @@ Shorty provides the frontend structure, components, styles, behaviour, data defi
 - A frontend prototyping and development system.
 - A component-based system with discoverable, reusable components.
 - A static-site build pipeline for project-authored frontend pages and components.
-- A development environment with validation and a local preview server. A visual Inspector is an optional future extension, not part of the Shorty 2.0 Core release.
+- A development environment with validation and a local preview server. The development Inspector supports visual review of components and grid placement.
 - A focused build workflow for static frontends that can be integrated into other platforms or deployed directly.
 - A predictable, documented environment that external developer tools and AI agents can inspect and operate through explicit interfaces.
 
@@ -61,17 +61,25 @@ JSON files are the content source in Shorty 2.0. Components receive explicit dat
 
 External AI agents are treated as tooling clients that may inspect and modify a customer project. They must use the same documented project structure, component contracts, validation, diagnostics, and build workflow as a developer. Shorty does not include or operate an agent itself. Agent-generated changes remain subject to the same validation and human review as other changes.
 
+### Deterministic tooling and AI independence
+
+Shorty must be AI-optimized without becoming unnecessarily AI-dependent.
+
+Clearly defined technical processes must be implemented deterministically through documented tooling and machine-readable contracts. AI is reserved for tasks that require contextual interpretation or decisions.
+
+Prefer existing mechanisms, explicit contracts and automated validation over AI-based inference and unnecessary abstractions.
+
 ### Developer-defined content structures
 
 Repeatable content is represented by defined data structures, for example arrays of gallery images, team members, accordion entries, testimonials, or references. The developer controls structure and presentation. External tooling may edit content within those boundaries, but Shorty v1 is not a content editor and does not include an AI agent.
 
 ### Inspectability and quality
 
-The Core makes project sources inspectable through predictable files, schemas, validation, diagnostics, and the development server. A visual Inspector that presents components together is an optional extension beyond the 2.0 Core release, not a Core dependency.
+The Core makes project sources inspectable through predictable files, schemas, validation, diagnostics, and the development server. The Component Page and Inspector are available during development and excluded from production output.
 
 ### Twig as the fixed template technology
 
-Shorty 2.0 uses Twig for pages, layouts, components, and partials. PHP executes Twig during builds inside the Docker Runtime; PHP and Composer are not required on the host. Node.js and npm are host requirements for the Shorty launcher and public Git installation. Generated websites do not require Shorty, PHP, Node.js, or Docker. We will not add a general-purpose renderer abstraction for hypothetical alternatives. A fundamental template-technology change can be handled deliberately in a future major version, including template migration where necessary.
+Shorty 2.0 uses Twig for pages, layouts, components, and partials. PHP executes Twig during builds inside the Docker Runtime; PHP and Composer are not required on the host. The host launcher uses Node.js and npm. Installation from the public GitHub repository requires Git with HTTPS access. Generated websites do not require Shorty, PHP, Node.js, or Docker. We will not add a general-purpose renderer abstraction for hypothetical alternatives. A fundamental template-technology change can be handled deliberately in a future major version, including template migration where necessary.
 
 ## 1.6 Technical validation
 

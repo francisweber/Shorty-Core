@@ -32,6 +32,7 @@ function getText(url) {
     return fetch(url).then(async (response) => ({
         status: response.status,
         contentType: response.headers.get("content-type"),
+        robots: response.headers.get("x-robots-tag"),
         body: await response.text(),
     }));
 }
@@ -39,6 +40,13 @@ function getText(url) {
 function waitForReload(url) {
     return new Promise((resolve, reject) => {
         const request = http.get(url, (response) => {
+            if (response.statusCode !== 200 || response.headers["content-type"] !== "text/event-stream"
+                || response.headers["x-robots-tag"] !== undefined) {
+                clearTimeout(timeout);
+                request.destroy();
+                reject(new Error("Unerwartete HTTP-Header am Live-Reload-Endpunkt."));
+                return;
+            }
             let body = "";
             response.setEncoding("utf8");
             response.on("data", (chunk) => {
@@ -60,7 +68,7 @@ function waitForReload(url) {
     });
 }
 
-test("shorty init creates a neutral minimal page served with live reload", async (context) => {
+async function exerciseInitServe(context, homePage) {
     const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "shorty-init-serve-"));
     const projectRoot = path.join(temporaryRoot, "starter-project");
     context.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
@@ -75,6 +83,14 @@ test("shorty init creates a neutral minimal page served with live reload", async
     const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
     assert.deepEqual(config.site, { url: "" });
     config.site.url = "https://example.test/";
+    if (homePage) {
+        config.site.homePage = homePage;
+        fs.mkdirSync(path.join(projectRoot, "pages/detail"));
+        fs.mkdirSync(path.join(projectRoot, "data/pages/detail"));
+        fs.writeFileSync(path.join(projectRoot, "pages/detail/detail.tpl"), "<html><head>{{ shorty_seo() }}</head><body>{{ shared.label }}</body></html>");
+        fs.writeFileSync(path.join(projectRoot, "data/pages/detail/page.json"), '{"publicPath":"/references/detail/"}');
+        fs.writeFileSync(path.join(projectRoot, "data/shared.json"), '{"label":"Shared detail"}');
+    }
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
 
     const port = await reservePort();
@@ -102,6 +118,7 @@ test("shorty init creates a neutral minimal page served with live reload", async
     }, "die minimale Beispielseite sollte erreichbar sein", serve, () => logs);
 
     const page = await getText(`${origin}/`);
+    assert.equal(page.robots, "noindex");
     assert.match(page.body, /Meine Website/);
     assert.match(page.body, /minimale Startseite/);
     assert.doesNotMatch(page.body, /Beispielkomponenten|Primärer Button|Formularfelder/);
@@ -109,14 +126,18 @@ test("shorty init creates a neutral minimal page served with live reload", async
 
     const components = await getText(`${origin}/components.html`);
     assert.equal(components.status, 200);
+    assert.equal(components.robots, "noindex");
     assert.match(components.body, /Keine Komponenten oder Projekt-Designwerte verfügbar/);
     assert.doesNotMatch(components.body, /core:typography/);
     assert.match(components.body, /<iframe title="Komponentenvorschau"/);
     const inspector = await getText(origin + "/assets/pages/inspector/inspector.js");
     assert.equal(inspector.status, 200);
+    assert.equal(inspector.robots, null);
 
     const baseCss = await getText(`${origin}/assets/styles/base.css`);
     assert.equal(baseCss.status, 200);
+    assert.equal(baseCss.robots, null);
+    assert.equal(baseCss.body, fs.readFileSync(path.join(projectRoot, "dist/assets/styles/base.css"), "utf8"));
     assert.match(baseCss.body, /repeat\(12,\s*minmax\(0,\s*1fr\)\)/);
     assert.match(baseCss.body, /\.col-12\s*\{/);
 
@@ -132,4 +153,38 @@ test("shorty init creates a neutral minimal page served with live reload", async
         const response = await getText(`${origin}/assets/styles/base.css`);
         return /\.col-16\s*\{/.test(response.body);
     }, "das geänderte neutrale SCSS sollte neu gebaut und ausgeliefert werden", serve, () => logs);
-});
+
+    if (homePage) {
+        const detailUrl = `${origin}/references/detail/`;
+        const detail = await getText(detailUrl);
+        assert.equal(detail.status, 200);
+        assert.equal(detail.robots, "noindex");
+        assert.match(detail.body, /<link rel="canonical" href="https:\/\/example.test\/references\/detail\/">/);
+        assert.match(detail.body, /Shared detail/);
+        const stylesheet = detail.body.match(/href="([^"]*base\.css)"/)[1];
+        assert.equal((await getText(new URL(stylesheet, detailUrl))).status, 200);
+        const redirect = await fetch(`${origin}/references/detail?preview=1`, { redirect: "manual" });
+        assert.equal(redirect.status, 308);
+        assert.equal(redirect.headers.get("x-robots-tag"), null);
+        assert.equal(redirect.headers.get("location"), "/references/detail/?preview=1");
+        assert.equal((await getText(`${origin}/detail.html`)).status, 404);
+        const sharedReload = waitForReload(`${origin}/__shorty/events`);
+        fs.writeFileSync(path.join(projectRoot, "data/shared.json"), '{"label":"Updated detail"}');
+        await sharedReload;
+        assert.match((await getText(detailUrl)).body, /Updated detail/);
+
+        const dist = path.join(projectRoot, "dist");
+        assert.equal((await getText(`${origin}/index.html`)).body, (await getText(`${origin}/`)).body);
+        assert.equal((await getText(`${origin}/home.html`)).status, 404);
+        fs.renameSync(path.join(dist, "index.html"), path.join(dist, "home.html"));
+        assert.equal((await getText(`${origin}/`)).status, 404, "an explicit home must not fall back to home.html");
+        fs.renameSync(path.join(dist, "home.html"), path.join(dist, "about.html"));
+        assert.equal((await getText(`${origin}/`)).status, 404, "an explicit home must not fall back to another page");
+    } else {
+        assert.equal((await getText(`${origin}/home.html`)).body, (await getText(`${origin}/`)).body);
+        assert.equal((await getText(`${origin}/index.html`)).status, 404);
+    }
+}
+
+test("shorty init creates a neutral minimal page served with live reload", (context) => exerciseInitServe(context));
+test("serve uses the configured home output with live reload and never falls back", (context) => exerciseInitServe(context, "home"));

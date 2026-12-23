@@ -3,7 +3,7 @@
 
 This roadmap is intentionally high-level. Phases are gates for discussion and validation, not fixed delivery dates.
 
-Status markers describe repository evidence, not a release declaration: `[x]` means implemented and tested in the stated environment; `[~]` means implemented but missing validation on one or more target platforms; `[ ]` means still open. A platform test passing on macOS Apple Silicon does not establish native support on macOS Intel, Windows, or Linux.
+Status markers describe repository evidence, not a release declaration: `[x]` means implemented and tested in the stated environment; `[~]` means partially complete or pending verification; `[ ]` means still open. A platform test passing on macOS Apple Silicon does not establish native support on macOS Intel, Windows, or Linux.
 
 Shorty 2.0 is developed as an independent, project-agnostic frontend development environment. It is not built around a particular customer project.
 
@@ -15,7 +15,7 @@ The 2.0 Core release is a slim, CMS-independent development and build platform. 
 
 The 2.0 Core release excludes a prebuilt UI library, Visual Inspector, component-overview page, multilingual build pipeline, Figma-to-Shorty, and separately installable Starter Kits. This is the historical release boundary. The Component Page, Inspector, and local Starter-Kit installer were implemented in subsequent Core work. Starter Kits live in separate repositories.
 
-The agreed initializer target is a neutral, functional project scaffold with one minimal example page and no Button or Form component examples. Host requirements are Node.js `>=24`, npm `>=10.2.0`, Git access to the public Shorty repository for initialization, and Docker for Runtime image builds and container-backed project commands. The stable Shorty 2.0 CLI package version is `2.0.0`; the separate Docker Runtime manifest retains its own version.
+The agreed initializer target is a neutral, functional project scaffold with one minimal example page and no Button or Form component examples. Host requirements are Node.js `>=24`, npm `>=10.2.0`, Git access to the public Shorty repository for initialization, and Docker for Runtime image builds and container-backed project commands. The initial public CLI version was `2.0.0`; the separate Docker Runtime manifest retains its own version.
 
 ### Implemented 2.0 Core scope
 
@@ -27,12 +27,14 @@ The agreed initializer target is a neutral, functional project scaffold with one
 - [x] Set the stable Host CLI package version to `2.0.0`; retain the Runtime manifest's independent version `0.1.0` and derive image tags from the CLI version plus full Git commit.
 - [x] Implement the shared Grid Foundation source and include it in new-project initialization. Sass map validation, responsive class generation, and new-project build behavior are covered by automated and browser checks.
 
-### Remaining macOS Apple Silicon release acceptance
+### Public releases and candidate verification
 
-- [ ] Make the final, reviewed 2.0.0 commit available from the public GitHub repository and verify a fresh project installation resolves that exact commit in `package-lock.json`.
-- [ ] On that same release candidate, run the complete npm suite and Docker integration test, then verify `npm ci`, explicit image build, validate, build, serve, Live Reload, and preservation of the last successful output after a build error.
+- [x] Publish the 2.0.0 baseline and verify the public HTTPS Quick Start pin with a fresh project and `npm ci`.
+- [x] Implement and test optional home and nested routes, shared JSON, content-versioned CSS, component CSS export and opt-in SEO and Open Graph output for 2.1.0.
+- [x] Document flexible component content, structural review and design decisions for unspecified states.
+- [ ] Verify the final public 2.1.0 commit with a fresh HTTPS install, matching Docker image, [runtime integration tests](../docker/runtime/README.md#complete-test-coverage-host-plus-container), Starter Kit and synthetic importer workflow. Update the public Quick Start pin after verification.
 
-The current 2.0.0 release target is macOS Apple Silicon. Native tests for macOS Intel, Windows, and Linux are not release gates. Do not claim support for those platforms until they have been tested; they may be considered as later platform expansions.
+The release target is macOS Apple Silicon. Other native platforms remain unverified and are outside this release gate.
 
 ## Phase 0 — Architecture foundation
 
@@ -42,8 +44,8 @@ The current 2.0.0 release target is macOS Apple Silicon. Native tests for macOS 
 - [x] Initially select Mise as the project-local tool-version manager; this decision was later superseded by ADR-0014.
 - [x] Separate the Shorty platform from independent customer project repositories.
 - [x] Review and refine architecture documents against the implemented release scope.
-- [ ] Identify unresolved design decisions and record them as ADRs where appropriate.
-- [ ] Define the requirements for reliable developer and AI-agent interaction with Shorty.
+- [x] Record foundational decisions in the [decision records](decisions/).
+- [x] Define shared [development conventions](../CONVENTIONS.md) for developers and external agents.
 
 **Exit condition:** The initial architecture, responsibilities, and scope are sufficiently clear to design the core implementation.
 
@@ -118,20 +120,20 @@ The CLI should provide a stable and predictable interface to Shorty's capabiliti
 
 ## Phase 4 — Component Page and Inspector
 
-Implemented after the 2.0 release baseline. The development server generates a Component Page with **UI Components** and **Components** and shares that structure with the Inspector. The Inspector provides visibility controls, responsive iframe presets, outlines, and a project grid overlay with Foundation diagnostics. Two-column typography and further visual refinement are deferred. Production excludes the automatic page and preview-only resources. See [Core architecture](02-architecture.md#28-component-page-and-inspector).
+Implemented in the public Core. The development server generates a Component Page with **UI Components** and **Components** and shares that structure with the Inspector. The Inspector provides visibility controls, responsive iframe presets, outlines, and a project grid overlay with Foundation diagnostics. Two-column typography and further visual refinement are deferred. Production excludes the automatic page and preview-only resources. See [Core architecture](02-architecture.md#28-component-page-and-inspector).
 
-## Phase 5 — Broader website and Starter-Kit work (not in the 2.0 Core release)
+## Phase 5 — Website workflow and optional Starter Kit
 
-The Inspector and the local Starter Kit installer are implemented in Core. The separately maintained Starter Kit is available as a public development preview. The initial 2.0 release boundary is recorded in ADR-0016.
+The Inspector and the local Starter Kit installer are implemented in Core. The separately maintained Starter Kit has its own public releases. The initial 2.0 release boundary is recorded in ADR-0016.
 
 - [x] Provide a local Installer for a separately maintained Starter-Kit and its required Foundation.
 - [ ] Extend technical design foundations where a later project package requires them; Core does not prescribe a visual system or UI library.
 - [ ] Provide a base layout with header, navigation, and footer.
 - [ ] Provide customer project example pages.
-- [ ] Expand the static website workflow beyond the 2.0 Core baseline; multilingual build processing remains outside this phase.
-- [ ] Document project setup, development, validation, and production builds.
-- [ ] Verify that a customer project remains independent of the Shorty platform after initialization.
-- [ ] Verify the workflow with at least one neutral test project.
+- [x] Extend static builds with optional page paths and shared content. Multilingual builds remain deferred.
+- [x] Document project setup, development, validation, and production builds.
+- [x] Verify that the generated site runs without Shorty and that the project keeps its own pinned dependency.
+- [x] Verify the workflow with at least one neutral test project.
 
 **Exit condition:** Shorty can be used to develop and build a complete, independent frontend project.
 
@@ -162,7 +164,6 @@ Broader production automation and synchronisation are separate work.
 ## Open production-review backlog
 
 - [x] Implement and browser-accept ADR-0018 Inspector diagnostics for responsive placement and nested Subgrid boundaries. The diagnostic reads active CSSOM values and actual geometry, marks errors, reports uncertain cases separately, does not correct placement, and is excluded from production output. Core also provides new-project provisioning, conflict-safe one-time Foundation installation, Sass map validation and class generation. Broader CMS acceptance and the Figma importer's Sass-partial support remain separate future work.
-- [ ] Re-run the explicitly enabled Docker Runtime E2E acceptance for Grid Foundation commit `b3d6c0c1afc5b6edf060add16a2a9c4b9372367f` using its matching local image. Host suite (157 passed, 0 failed, 1 skipped) and Docker test target (116 passed, 0 failed, 0 skipped) passed; see [Runtime test instructions](../docker/runtime/README.md#complete-test-coverage-host-plus-container).
 
 ## Later development — Capabilities to evaluate
 

@@ -134,22 +134,20 @@ is not an exhaustive check of render-dependent instances. `shorty build` resolve
 and validates each rendered file-backed/direct instance. No separate child-data
 schema or component-dependency format is introduced.
 
-## 3.4 Component versus partial
+## 3.4 Component boundaries and partials
 
-These concepts must remain distinct:
+- **Content component.** An independently positionable content area has its own component boundary or is a clearly defined composition of components. A content area with its own purpose and data can qualify even when the project uses it only once.
+- **UI component.** An independently reusable control or presentation element, such as a button or icon, can be nested in content components. Reuse an existing component where its semantics, data contract and supported variants fit.
+- **Cohesive data group.** Fields or list items that belong to one editorial unit can stay in its data contract. A gallery's title and image list, for example, belong to the gallery. An internal Twig partial can render each item while the gallery owns the list and its behaviour.
+- **Layout-bound composition.** A page or layout can group components when their relationship is specific to that composition. Use the existing Grid Foundation for outer placement and keep the component boundaries within it. Layout wrappers, semantic HTML sections and internal fragments can stay in their owning template.
 
-- **Component:** registered reusable unit with metadata, a data contract, and its own assets.
-- **Partial:** internal template fragment used by a component. A partial is not necessarily registered or independently available in the inspector.
-
-Example: a gallery is a component with a wrapper, title, and list. A gallery-item partial can be repeated for each item in its array.
-
-If an item needs to be reusable independently in other parts of a site, it may instead be a registered component.
+Keep a registered component's templates, styles, optional JavaScript and data contract with that component. Use the shared Foundation for shared layout rules and project-wide design values. A composition owns its placement rules and uses the existing component helper for registered children.
 
 ## 3.5 Page structure and content data
 
 The page structure is authored directly in templates. The developer decides in the page template which components appear on a page and in which order. Shorty does not require pages to be assembled from a JSON list of component instances.
 
-JSON supplies editorial/content data to concrete component instances. Page-specific data is stored with the page, not inside the reusable component implementation. Global/shared content can live in a separate project-level data area.
+JSON supplies editorial/content data to concrete component instances. Page-specific data is stored with the page, not inside the reusable component implementation. Global content can live in `data/shared.json`.
 
 This separation means the same component type can be used multiple times on one page or across different pages, with a separate data file for every instance.
 
@@ -159,7 +157,7 @@ A future visual editor is not part of v1 and must not be assumed by this decisio
 
 Components receive explicit data. They should not silently depend on variables inherited from a parent template.
 
-Each component instance receives the data from its explicitly named JSON file. Shorty validates that data against the component type's JSON Schema contract before rendering. Validation must be available as an explicit operation, not only as an incidental side effect of rendering, so developers and external tools can check proposed changes before a build.
+Shorty validates both [file-backed and directly supplied instance data](#direct-data-nesting-and-render-identity) against the component's JSON Schema before rendering. Use `shorty build` to exercise rendered instances. Independent validation of proposed data before rendering remains a [workflow goal](#316-external-developer-and-ai-agent-workflow).
 
 ## 3.7 Editorial data versus technical metadata
 
@@ -251,39 +249,7 @@ changing host/port, moving the project or clearing browser data starts fresh.
 Preferences do not travel with Git and are not synchronized between open tabs.
 Production builds emit neither the Inspector HTML nor its state/helper assets.
 
-### Persistence verification (2026-12-02)
-
-Seven new automated tests cover state validation/storage failures, project
-isolation/reset, new/removed IDs, deterministic project identities, forwarded
-Docker identity and production isolation. The existing launcher test also checks
-that only serve forwards the identity.
-
-- Browser: manual reload and actual EventSource Live Reload preserve hidden Alpha,
-  outlines, 768px width, pinned panel, collapsed group and enabled grid. A real CSS
-  edit changes the overlay from 12 to 8 columns without losing its enabled state.
-- Browser: adding Gamma makes it visible; removing Beta leaves the remaining
-  state usable. Reset restores Full/all-visible/open groups/grid and outlines off.
-  Two projects on the **same origin** stay independent; resetting B preserves A.
-  Malformed JSON and an intentionally denied localStorage getter both retain a
-  functioning Inspector without console errors (storage denial uses session state).
-- Docker test target: **102/102 pass**, including all 11 existing image tests.
-  Full Host suite with Docker integration enabled: **137/138 pass**. The remaining
-  Docker-E2E test times out during Starter-Kit installation before Inspector serve.
-  Independent minimal probes also hang with bind mounts from both temporary and
-  repository paths, whereas containers without a mount run successfully. This is
-  an unresolved local Docker bind-mount/environment blocker, not a successful E2E
-  qualification. No tests were skipped or weakened; Docker settings were unchanged.
-- Existing optimized reference project **test copy only**: 30 components/project validate;
-  development and two production builds succeed. All **228 production files**
-  match both each other and the previous optimized output byte-for-byte; source
-  assets are unchanged and production contains no Inspector resources.
-- Existing unrelated Core changes and all three external project Git states are
-  preserved. No staging, commit or push.
-
-The manual acceptance preview is an isolated fixture at
-`http://127.0.0.1:4331/components.html` while its QA server is running. It is not a
-project dependency. Image-cache work remains only a backlog item in the roadmap
-and ADR-0017; no image implementation or image configuration changed here.
+See `tests/core/inspector-state.test.js` and `tests/host/inspector-grid-diagnostics.test.js` in the source checkout for storage, isolation and grid checks.
 
 This is development tooling, not a component library or content editor. A future
 visual editor and multilingual rendering remain separate, unimplemented work.
@@ -292,7 +258,7 @@ visual editor and multilingual rendering remain separate, unimplemented work.
 
 An icon-font workflow is not implemented in Shorty 2.0 Core. If a project adopts one, it may use font files generated outside Shorty with an external tool or service, for example Fontello. Shorty does not generate font files itself.
 
-In such a project, generated font files can be placed in its `fonts/` directory and the project can maintain an icon map from semantic names to glyph code points. Automated CSS-class generation and a styleguide icon overview are future tooling ideas, not current Shorty behaviour.
+In such a project, generated font files can be placed in its `assets/fonts/` directory and the project can maintain an icon map from semantic names to glyph code points. Automated CSS-class generation and a styleguide icon overview are future tooling ideas, not current Shorty behaviour.
 
 The integration therefore consists of three separate parts:
 
@@ -306,6 +272,8 @@ The exact external generator and font file formats are not fixed. Shorty must no
 ## 3.14 Navigation component
 
 A project may implement navigation as a regular registered Shorty component. Shorty does not ship a navigation component in its neutral Core scaffold. In a project-authored implementation, markup, styling, responsive presentation, and interaction behaviour belong to the component; menu structure and labels belong to its component-instance JSON data.
+
+Core renders project-authored links as supplied. The following navigation model in section 3.14 describes the design in [ADR-0012](decisions/ADR-0012-navigation-link-model.md). Automatic destination resolution, navigation state, language selection and related diagnostics remain future work.
 
 ### Navigation data and destinations
 
@@ -404,7 +372,7 @@ For a component-related task, an external tool should be able to:
 2. Identify the component template, styles, optional behaviour, and declared dependencies.
 3. Read the data schema before creating or changing an instance.
 4. Locate a page's component instance through its stable instance ID and predictable data path.
-5. Validate proposed data independently of rendering.
+5. Run `shorty build` to validate rendered instances. Independent validation of arbitrary proposed instances remains a future capability.
 6. Run the relevant build or Inspector workflow and interpret actionable diagnostics.
 
 The component type ID, instance ID, page ID, and language context must remain explicit. Tools must not need to infer identity from rendered HTML, visual position, or arbitrary template parsing.
@@ -464,6 +432,54 @@ Distinguish type ID, file-backed instance ID, scoped render identity and DOM ID;
 see the precise identity rules in section 3.3. Never embed Figma IDs as necessary
 runtime component behavior; source bindings belong in importer provenance.
 
+### Required fields and flexible content
+
+A design mockup shows one supported combination of content. Require a field
+only when the component needs it to function, convey its meaning or meet a
+confirmed business requirement. Develop meaningful alternatives alongside
+the full example. A project can restrict editorial choices later within the
+combinations the component supports.
+
+For example, a text-and-image component might support a heading, text and
+image together, text and image without a heading, heading and text without
+an image, text alone, image alone, or heading and image without body text.
+Choose the combinations that preserve the intended function, design and
+semantics for the project. There is no obligation to support every combination.
+
+Use the existing Draft 2020-12 `dataSchema` to express these choices.
+
+- Keep unconditional `required` lists minimal. Optional fields and groups
+  must still satisfy their schemas when supplied. For example, an optional link object
+  can require both a label and a destination. Use nested `required`,
+  `dependentRequired` or `if`/`then` as appropriate. Check that the parent
+  supplies valid data to each child it renders.
+- Distinguish an absent property from `null`, an empty string and whitespace
+  alone. `required` checks presence. For text that needs a non-whitespace
+  character, `minLength: 1` alone is insufficient. Allow intentional empty
+  values where meaningful, such as empty alt text for a decorative image.
+- Base collection limits (`minItems`, `maxItems`) on the purpose of the
+  collection. Decide separately whether it may be omitted, whether an empty
+  list is valid and what each item requires.
+- Give configuration options sensible defaults where possible. Apply them
+  explicitly in the composition or template, preserving meaningful `false`
+  and `0` values. Shorty's instance validator does not insert values from
+  the JSON Schema `default` annotation.
+
+Follow the [optional data and diagnostics rules](04-data-and-rendering.md#build-diagnostics-and-resilient-optional-data).
+Keep invalid input visible as a validation error. For valid omissions, guard
+optional Twig accesses and render only the content that remains. The template
+that owns a wrapper must omit it and its spacing when its content disappears.
+Omit empty headings, unused text or image columns, empty lists and their
+gaps, and decoration without its content. Render links only with usable
+destinations and controls only with defined actions. Preserve intentional
+disabled states. A valid empty component must leave no unintended visible
+output, including outer spacing added by a parent composition.
+
+Keep text readable and images responsive as the available space changes.
+For instance, when a lone image expands to full width, check its `sizes`
+against that width. Preserve heading structure, accessible names and
+keyboard behaviour in every supported combination.
+
 ### Project design system and layout
 
 Every project uses one centrally configured layout foundation for its outer
@@ -488,14 +504,8 @@ Figma variable names may help mapping but are not an import requirement. A CMS
 can select pre-generated placement classes at runtime without recompiling SCSS.
 Shorty pages may serve as example CMS page compositions.
 
-The Starter-Kit's current grid is an optional reference implementation, not the
-Core contract: `_variables.scss` centralizes a 12-column default, two
-breakpoints, one shared gap and container width/padding. `_grid.scss` provides
-`.sk-container` and `.sk-grid`, with responsive spans supplied through custom
-properties. It does not provide generated layout classes for arbitrary track
-starts, a responsive configuration for every agreed parameter, or a shared
-subgrid contract. Its showcase nests a grid inside a constrained container.
-The Inspector does visualize an actual marked CSS grid by reading its computed
+The Starter Kit can supply design values for the Core Foundation. It does not install a second grid.
+The Inspector visualizes an actual marked CSS grid by reading its computed
 tracks, gap and position; this does not itself configure or generate the
 project's grid. Its Foundation placement diagnostics follow nested Core `.grid`
 and `.subgrid` roles within that marked grid and leave component internal
@@ -509,33 +519,27 @@ new-project provisioning, conflict-safe installation for existing projects,
 and development Inspector placement diagnostics are implemented.
 
 The Starter-Kit's token values, `sk-` prefix, icon set and variant enums are not
-Core standards. Its column count is an example value, not a prescribed value.
+Core standards. The Foundation's default column count is an example value.
 The Figma workflow configures the project's shared layout foundation; a grid
 must govern its intended layout, not merely exist as an unused stylesheet. No
 Starter-Kit installation/overwrite step is required for importing.
 
-### Agreed project-production conventions (A01–A03, A07–A12)
+### Project production conventions
 
-The following conventions have been agreed for project production. They do not
-add component metadata fields or Core validator capabilities. The Inspector
-grouping, shared previews, and SCSS partial workflow described here are target
-conventions; their implementation and acceptance remain open. ADR-0018 remains
-the authority for the shared layout foundation and its open technical details.
+These project conventions add no metadata fields or Core validators. ADR-0018 defines the shared layout foundation.
 
 - **Page composition:** Where a site has a Header or Footer, each is a separate
   reusable component. Pages and layouts are not registered components; they are
   represented through regular page views. A page or layout must not be registered
   merely to make it appear in the component overview. Components remain nestable
   without an added depth or category restriction.
-- **Inspector groups:** The target Inspector has two main groups: `UI
+- **Inspector groups:** The Inspector has two main groups: `UI
   Components` and `Components`. `UI Components` contains Colors and Typography
   rendered from the actual project foundation, plus Icons, Buttons, and Form
   Elements when those resources or components exist. These foundation entries
   do not require artificial component registration. `Components` contains all
   other registered components; do not subdivide it into Content and Section
   groups. Both main groups and every individual entry can be toggled separately.
-  The current Inspector renders registered component categories and does not
-  yet provide these non-component foundation entries or this two-group model.
 - **Icons and typography:** Reusable icons take their size from the use context
   or explicit instance presentation data; shared asset selectors must not impose
   unintended global dimensions. Project typography roles centrally define
@@ -586,15 +590,6 @@ the Core asset layout. No new resource format is introduced here.
    component when its contract fits; otherwise generate/author an individual one.
 
 New components may originate in a Starter Kit, a Figma design or a customer
-project. Core owns shared technical rules and semantic guidance, not the seven
+project. Core owns shared technical rules and semantic guidance, not the separately maintained
 reference implementations. There is no automatic synchronization, cross-package
 runtime lookup, mandatory component library or new metadata registry.
-
-
-### Inspector Git snapshot qualification
-
-The image/Inspector source snapshot `55acabc1e5fd9b3dcb16eb474e0c634ae3f64a7e`
-was rebuilt from a clean clone. Docker tests: 102/102; full Host tests: 137/138,
-with the existing Docker bind-mount timeout remaining open. Native development
-and deterministic production builds of the isolated reference project copy pass. See the
-Git snapshot acceptance in ADR-0017 for exact prerequisites and limitations.

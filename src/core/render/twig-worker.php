@@ -19,6 +19,7 @@ if (!is_file($autoloadPath)) {
 }
 
 require $autoloadPath;
+require __DIR__ . '/seo-metadata.php';
 
 final class ProjectTemplateLoader extends FilesystemLoader
 {
@@ -176,7 +177,8 @@ try {
     $inputJson = stream_get_contents(STDIN);
     $input = json_decode($inputJson, true, 512, JSON_THROW_ON_ERROR);
     // Schema objects must stay JSON objects (not PHP's ambiguous empty arrays).
-    foreach (json_decode($inputJson, false, 512, JSON_THROW_ON_ERROR)->components as $id => $definition) {
+    $document = json_decode($inputJson, false, 512, JSON_THROW_ON_ERROR);
+    foreach ($document->components as $id => $definition) {
         $input['components'][$id]['schema'] = $definition->schema;
     }
     $loader = new ProjectTemplateLoader($input['projectRoot']);
@@ -189,8 +191,9 @@ try {
     ]);
     $twig->addExtension($guard);
 
+    $assetBase = $input['assetBase'] ?? '';
     $usedImages = [];
-    $twig->addFunction(new TwigFunction('image', static function (mixed $source, mixed $sizes = null) use ($input, &$usedImages): array {
+    $twig->addFunction(new TwigFunction('image', static function (mixed $source, mixed $sizes = null) use ($input, $assetBase, &$usedImages): array {
         if (!isset($input['images']['catalog'])) {
             throw new RuntimeException('image() benötigt images.enabled=true in shorty.config.json.');
         }
@@ -203,15 +206,16 @@ try {
             throw new RuntimeException('Bildquelle nicht verfügbar oder nicht unterstützt: ' . $source . (isset($entry['unsupported']) ? ': ' . $entry['unsupported'] : ''));
         }
         if ($entry['format'] === 'svg') {
-            return ['src' => $source, 'srcset' => '', 'sizes' => '', 'width' => null, 'height' => null];
+            return ['src' => $assetBase === '' ? $source : $assetBase . $key,
+                'srcset' => '', 'sizes' => '', 'width' => null, 'height' => null];
         }
         if (!is_string($sizes) || trim($sizes) === '' || strlen($sizes) > 2048 || preg_match('/[\x00-\x1f\x7f]/', $sizes)) {
             throw new RuntimeException('image() benötigt eine explizite sizes-Angabe aus dem Komponentenlayout.');
         }
         $usedImages[$key] = true;
         $variants = $entry['variants'];
-        return ['src' => $variants[count($variants) - 1]['path'],
-            'srcset' => implode(', ', array_map(static fn(array $v): string => $v['path'] . ' ' . $v['width'] . 'w', $variants)),
+        return ['src' => $assetBase . $variants[count($variants) - 1]['path'],
+            'srcset' => implode(', ', array_map(static fn(array $v): string => $assetBase . $v['path'] . ' ' . $v['width'] . 'w', $variants)),
             'sizes' => $sizes, 'width' => $entry['width'], 'height' => $entry['height']];
     }));
 
@@ -221,6 +225,15 @@ try {
     $usedComponents = [];
     // Each invocation owns a separate child scope, even when a file instance is reused.
     $scopes = [['identity' => 'page:' . $input['pageId'], 'keys' => [], 'occurrences' => []]];
+    $seoRendered = false;
+    $twig->addFunction(new TwigFunction('shorty_seo', static function () use ($document, &$seoRendered, &$scopes): Markup|string {
+        if ($seoRendered || count($scopes) !== 1 || !isset($document->publicUrl)) {
+            return '';
+        }
+        $html = renderSeoMetadata($document->page, $document->shared, $document->publicUrl, $document->deploymentBase);
+        $seoRendered = true;
+        return new Markup($html, 'UTF-8');
+    }));
     $twig->addFunction(new TwigFunction('component', static function (mixed $componentId, mixed $instanceId, mixed $localKey = null) use (
         $twig, $input, $instances, $preview, &$previewCount, &$activeComponents, &$usedComponents, &$scopes
     ): Markup {
@@ -289,7 +302,7 @@ try {
     }));
 
     $template = $preview ? $twig->createTemplate($input['previewSource'], $input['template']) : $twig->load($input['template']);
-    $html = $template->render(['page' => $input['page']]);
+    $html = $template->render(['page' => $input['page'], 'shared' => $input['shared'] ?? [], 'assetBase' => $assetBase]);
     fwrite(STDOUT, json_encode(
         array_merge(['html' => $html, 'componentIds' => array_keys($usedComponents)],
             isset($input['images']['catalog']) ? ['imageSources' => array_keys($usedImages)] : []),

@@ -34,6 +34,25 @@ test('image variants cap widths, retain alpha, source bytes, alt and loading',as
     const out=path.join(f.root,'dist/assets/shorty-images',f.images().find(n=>n.endsWith('-160.webp')));const meta=await sharp(out).metadata();assert.equal(meta.width,160);assert.equal(meta.height,80);assert.equal(meta.hasAlpha,true);
     const {data,info}=await sharp(out).raw().toBuffer({resolveWithObject:true});assert.equal(data[3],0);assert.equal(data[80*info.channels+3],128);assert.equal(data[(159*info.channels)+3],255);
 });
+test("nested pages resolve image variants, srcset and SVG files from their public URL", async (t) => {
+    const f = await fixture(t);
+    fs.writeFileSync(path.join(f.root, "data/pages/home/page.json"), '{"publicPath":"/references/example/"}');
+    fs.writeFileSync(path.join(f.root, "assets/logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    fs.appendFileSync(f.template, '<img src="{{ image("/assets/logo.svg").src }}">');
+    buildProject(f.project());
+    const output = path.join(f.root, "dist");
+    const html = fs.readFileSync(path.join(output, "references/example/index.html"), "utf8");
+    assert.match(html, /src="\.\.\/\.\.\/assets\/shorty-images\//);
+    const srcset = html.match(/srcset="([^"]+)"/)[1];
+    for (const candidate of srcset.split(", ")) {
+        const [url] = candidate.split(" ");
+        assert.ok(url.startsWith("../../assets/shorty-images/"));
+        assert.ok(fs.existsSync(path.resolve(output, "references/example", url)));
+    }
+    assert.match(html, /src="\.\.\/\.\.\/assets\/logo\.svg"/);
+    assert.ok(fs.existsSync(path.join(output, "assets/logo.svg")));
+});
+
 test('original publication defaults to preserving ordinary asset output',async t=>{
     const f=await fixture(t,{publishOriginals:true});buildProject(f.project());assert.deepEqual(fs.readFileSync(path.join(f.root,'assets/photo.png')),fs.readFileSync(path.join(f.root,'dist/assets/photo.png')));
 });

@@ -34,7 +34,7 @@ Verwendung:
   shorty component:list
   shorty validate
   shorty init [project-directory]
-  shorty build
+  shorty build [--component-css]
   shorty serve [port]
   shorty install foundation
   shorty install starter-kit --source <verzeichnis> [--all | --components <ids>]
@@ -52,6 +52,7 @@ Befehle:
 Optionen:
 
   --with-js           Erzeugt zusätzlich eine JavaScript-Datei
+  --component-css     Gibt beim Build zusätzlich CSS je verwendeter Komponente aus
   --help              Zeigt diese Hilfe
 
 `);
@@ -674,15 +675,16 @@ function main() {
     }
 
     if (command === "build") {
-        if (commandArguments.length !== 0) {
-            console.error("Fehler: build benötigt keine zusätzlichen Argumente.");
+        const [option] = commandArguments;
+        if (commandArguments.length > 1 || (option !== undefined && option !== "--component-css")) {
+            console.error("Fehler: build benötigt keine zusätzlichen Argumente außer der optionalen Angabe --component-css.");
             process.exitCode = 2;
             return;
         }
 
         try {
             const project = loadProject();
-            const pages = buildProject(project);
+            const pages = buildProject(project, { componentCss: option === "--component-css" });
             console.log(`Build erfolgreich: ${pages.length} Seite(n) nach ${project.paths.output.relative} geschrieben.`);
         } catch (error) {
             console.error(`Build fehlgeschlagen: ${error.message}`);

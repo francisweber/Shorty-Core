@@ -190,8 +190,8 @@ test("build renders Twig pages and components into escaped static HTML", (contex
     assert.match(fs.readFileSync(path.join(root, "dist", "sitemap.xml"), "utf8"), /<loc>https:\/\/example\.test\/home\.html<\/loc>/);
     assert.match(html, /<article>A &lt;useful&gt; card<\/article>/);
     assert.doesNotMatch(html, /&lt;article&gt;/);
-    assert.match(html, /href="assets\/shorty\.css"/);
-    assert.match(html, /href="assets\/styles\/site\.css"/);
+    assert.match(html, /href="assets\/shorty\.css\?v=[0-9a-f]{16}"/);
+    assert.match(html, /href="assets\/styles\/site\.css\?v=[0-9a-f]{16}"/);
     assert.match(html, /type="module" src="assets\/pages\/home\.js"/);
     assert.match(
         fs.readFileSync(path.join(root, "dist", "assets", "shorty.css"), "utf8"),
@@ -341,7 +341,12 @@ test("development component page groups examples and publishes only the resource
 
     const production = runBuild(root);
     assert.equal(production.status, 0, production.stderr);
-    assert.equal(fs.readFileSync(path.join(output, "home.html"), "utf8"), customerHtml);
+    const css = fs.readFileSync(path.join(output, "assets/styles/site.css"));
+    const version = crypto.createHash("sha256").update(css).digest("hex").slice(0, 16);
+    assert.equal(
+        fs.readFileSync(path.join(output, "home.html"), "utf8"),
+        customerHtml.replace('href="assets/styles/site.css"', `href="assets/styles/site.css?v=${version}"`)
+    );
     for (const file of ["components.html", "assets/shorty.css", "assets/pages/components.js", "assets/pages/inspector", "assets/components", "assets/preview"]) {
         assert.equal(fs.existsSync(path.join(output, file)), false, file);
     }
@@ -376,7 +381,388 @@ test("sitemap includes all pages by default and does not depend on navigation", 
     assert.match(sitemap, /<loc>https:\/\/example\.test\/home\.html<\/loc>/);
     assert.match(sitemap, /<loc>https:\/\/example\.test\/about\.html<\/loc>/);
     assert.equal((sitemap.match(/<url>/g) || []).length, 2);
+    assert.equal(fs.existsSync(path.join(root, "dist", "index.html")), false);
     assert.equal(fs.existsSync(path.join(root, "data", "navigation")), false);
+});
+
+function setHomePage(root, homePage, url = "https://example.test/") {
+    const configPath = path.join(root, "shorty.config.json");
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    config.site = { ...config.site, url, homePage };
+    fs.writeFileSync(configPath, JSON.stringify(config));
+}
+
+test("nested public paths retain page identity and resolve sitemap and assets from the website base", (context) => {
+    const root = createBuildProject(context);
+    setHomePage(root, "home", "https://example.test/portfolio");
+    addPage(root, "reference", { publicPath: "/references/example/" },
+        '<html><head></head><body>{{ component("card", "detail") }}<img src="{{ assetBase }}assets/img/bg.svg"></body></html>');
+    addPage(root, "references", { title: "References", publicPath: "/references/", noindex: true });
+    addPage(root, "about", { title: "About" });
+    const instances = path.join(root, "data/pages/reference/components");
+    fs.mkdirSync(instances);
+    fs.writeFileSync(path.join(instances, "detail.json"), '{"heading":"Original page ID"}');
+
+    for (const command of ["validate", "build"]) {
+        const run = runBuild(root, [command]);
+        assert.equal(run.status, 0, run.stderr);
+    }
+
+    const output = path.join(root, "dist");
+    const html = fs.readFileSync(path.join(output, "references/example/index.html"), "utf8");
+    assert.match(html, /Original page ID/);
+    for (const asset of ["shorty.css", "styles/site.css"]) {
+        const contents = fs.readFileSync(path.join(output, "assets", asset));
+        const version = crypto.createHash("sha256").update(contents).digest("hex").slice(0, 16);
+        assert.ok(html.includes(`href="../../assets/${asset}?v=${version}"`), asset);
+    }
+    for (const asset of ["pages/reference.js", "img/bg.svg"]) {
+        assert.ok(html.includes(`"../../assets/${asset}"`), asset);
+        assert.ok(fs.existsSync(path.join(output, "assets", asset)), asset);
+    }
+    assert.match(fs.readFileSync(path.join(output, "references/index.html"), "utf8"), /content="noindex"/);
+    assert.ok(fs.existsSync(path.join(output, "about.html")));
+    assert.equal(fs.existsSync(path.join(output, "reference.html")), false);
+    const sitemap = fs.readFileSync(path.join(output, "sitemap.xml"), "utf8");
+    assert.deepEqual(Array.from(sitemap.matchAll(/<loc>(.*?)<\/loc>/g), (match) => match[1]).sort(), [
+        "https://example.test/portfolio/", "https://example.test/portfolio/about.html",
+        "https://example.test/portfolio/references/example/"
+    ]);
+});
+
+test("production stylesheet URL versions follow emitted CSS bytes across rebuilds", (context) => {
+    const root = createBuildProject(context);
+    const rawStylesheet = path.join(root, "assets/styles/raw.css");
+    fs.writeFileSync(rawStylesheet, "html { color: black; }\n");
+    const output = path.join(root, "dist");
+
+    function buildStylesheetVersions() {
+        const result = runBuild(root);
+        assert.equal(result.status, 0, result.stderr);
+        const html = fs.readFileSync(path.join(output, "home.html"), "utf8");
+        const versions = Object.fromEntries(Array.from(
+            html.matchAll(/<link rel="stylesheet" href="(assets\/[^"?]+)\?v=([0-9a-f]{16})">/g),
+            ([, file, version]) => [file, version]
+        ));
+        assert.deepEqual(Object.keys(versions), ["assets/shorty.css", "assets/styles/raw.css", "assets/styles/site.css"]);
+        for (const [file, version] of Object.entries(versions)) {
+            const contents = fs.readFileSync(path.join(output, file));
+            assert.equal(version, crypto.createHash("sha256").update(contents).digest("hex").slice(0, 16), file);
+        }
+        return versions;
+    }
+
+    const initial = buildStylesheetVersions();
+    assert.deepEqual(buildStylesheetVersions(), initial);
+
+    fs.appendFileSync(path.join(root, "components/card/card.scss"), ".card { display: block; }\n");
+    fs.writeFileSync(path.join(root, "assets/styles/_tokens.scss"), "$brand: #654321;\n");
+    const changed = buildStylesheetVersions();
+    assert.notEqual(changed["assets/shorty.css"], initial["assets/shorty.css"]);
+    assert.notEqual(changed["assets/styles/site.css"], initial["assets/styles/site.css"]);
+    assert.equal(changed["assets/styles/raw.css"], initial["assets/styles/raw.css"]);
+
+    const development = runDevelopmentBuild(root);
+    assert.equal(development.status, 0, development.stderr);
+    const html = fs.readFileSync(path.join(output, "home.html"), "utf8");
+    for (const file of Object.keys(initial)) {
+        assert.ok(html.includes(`<link rel="stylesheet" href="${file}">`), file);
+    }
+});
+
+test("invalid and duplicate public paths are rejected before replacing the output", (context) => {
+    const root = createBuildProject(context);
+    setHomePage(root, "home");
+    addPage(root, "one", { title: "One", publicPath: "/example/" });
+    const initial = runBuild(root);
+    assert.equal(initial.status, 0, initial.stderr);
+    const output = path.join(root, "dist");
+    const previous = snapshotFiles(output);
+
+    for (const [pageId, publicPath, error] of [
+        ["two", "https://example.test/", /publicPath/],
+        ["two", "/part", /publicPath/],
+        ["two", "/", /publicPath/],
+        ["two", "/a/../", /publicPath/],
+        ["two", "/a/%2f/", /publicPath/],
+        ["two", "/a//b/", /publicPath/],
+        ["two", "/a/?x=1", /publicPath/],
+        ["two", "/assets/images/", /reservierter Asset-Pfad/],
+        ["two", "/example/", /Ausgabekollision.*example\/index\.html.*'one'.*'two'/],
+        ["home", "/unexpected/", /publicPath.*Startseite/]
+    ]) {
+        addPage(root, pageId, { publicPath });
+        for (const command of ["validate", "build"]) {
+            const result = runBuild(root, [command]);
+            assert.equal(result.status, 1, `${command} accepted ${publicPath}`);
+            assert.match(result.stderr, error);
+        }
+    }
+    assert.deepEqual(snapshotFiles(output), previous);
+});
+
+test("shared JSON is optional and available to layouts and components through explicit data", (context) => {
+    const root = createBuildProject(context);
+    const shared = path.join(root, "data/shared.json");
+    fs.appendFileSync(path.join(root, "components/card/card.tpl"), '{{ shared is defined ? "Unexpected implicit shared context" : "" }}');
+    fs.mkdirSync(path.join(root, "layouts"));
+    fs.writeFileSync(path.join(root, "layouts/base.tpl"),
+        '<header>{{ shared.brand|default("Fallback") }}</header>{% block main %}{% endblock %}');
+    addPage(root, "home", { title: "Local title" },
+        '{% extends "layouts/base.tpl" %}{% block main %}<h1>{{ page.title }}</h1>'
+        + '{{ component("card", "intro") }}{% if shared.card is defined %}{{ component("card", shared.card, "shared-card") }}{% endif %}{% endblock %}');
+    const output = path.join(root, "dist");
+    let result = runBuild(root);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(fs.readFileSync(path.join(output, "home.html"), "utf8"), /Fallback/);
+
+    fs.writeFileSync(shared, '{"brand":"Shared & Co","card":{"heading":"From shared JSON"}}');
+    result = runBuild(root);
+    assert.equal(result.status, 0, result.stderr);
+    const html = fs.readFileSync(path.join(output, "home.html"), "utf8");
+    assert.match(html, /Shared &amp; Co/);
+    assert.match(html, /Local title/);
+    assert.match(html, /A &lt;useful&gt; card/);
+    assert.match(html, /From shared JSON/);
+    assert.doesNotMatch(html, /Unexpected implicit shared context/);
+
+    const previous = snapshotFiles(output);
+    for (const [contents, error] of [["{", /Gemeinsame Daten.*shared\.json/], ["[]", /JSON-Objekt.*shared\.json/]]) {
+        fs.writeFileSync(shared, contents);
+        for (const command of ["validate", "build"]) {
+            const invalid = runBuild(root, [command]);
+            assert.equal(invalid.status, 1);
+            assert.match(invalid.stderr, error);
+        }
+    }
+    assert.deepEqual(snapshotFiles(output), previous);
+});
+
+test("SEO opt-in shares page URLs with the sitemap and resolves metadata as a single set", (context) => {
+    const root = createBuildProject(context);
+    setHomePage(root, "home", "https://example.test/portfolio");
+    const template = "<html><head>{{ shorty_seo() }}{{ shorty_seo() }}</head><body></body></html>";
+    const shared = {
+        title: "Website",
+        description: "Shared description",
+        image: { url: "/assets/sharing/default poster.jpg", width: 1200, height: 630, alt: "Shared poster" },
+    };
+    fs.writeFileSync(path.join(root, "data/shared.json"), JSON.stringify({ seo: shared }));
+    addPage(root, "home", {}, template);
+    addPage(root, "detail", {
+        publicPath: "/references/detail/",
+        title: "Ignored title",
+        description: "Ignored description",
+        seo: {
+            title: '<title> & "detail"',
+            description: 'Quote " <description> &',
+            image: { url: "https://cdn.example.test/image.jpg?a=1&b=2", width: 500, height: 300, alt: '<detail> " & poster' },
+        },
+    }, template);
+    addPage(root, "about", { title: "About", description: "Page description" }, template);
+
+    const result = runBuild(root);
+    assert.equal(result.status, 0, result.stderr);
+    const output = path.join(root, "dist");
+    const sitemap = fs.readFileSync(path.join(output, "sitemap.xml"), "utf8");
+    for (const [file, publicPath, title, description, image, width, height, alt] of [
+        ["index.html", "", "Website", "Shared description",
+            "https://example.test/portfolio/assets/sharing/default%20poster.jpg", 1200, 630, "Shared poster"],
+        ["references/detail/index.html", "references/detail/", "&lt;title&gt; &amp; &quot;detail&quot;",
+            "Quote &quot; &lt;description&gt; &amp;", "https://cdn.example.test/image.jpg?a=1&amp;b=2", 500, 300,
+            "&lt;detail&gt; &quot; &amp; poster"],
+        ["about.html", "about.html", "About", "Page description",
+            "https://example.test/portfolio/assets/sharing/default%20poster.jpg", 1200, 630, "Shared poster"],
+    ]) {
+        const url = "https://example.test/portfolio/" + publicPath;
+        const html = fs.readFileSync(path.join(output, file), "utf8");
+        assert.ok(sitemap.includes("<loc>" + url + "</loc>"));
+        assert.deepEqual(html.match(/<title>.*?<\/title>/g), ["<title>" + title + "</title>"]);
+        assert.deepEqual(html.match(/<meta name="description"[^>]+>/g), ['<meta name="description" content="' + description + '">']);
+        assert.deepEqual(html.match(/<link rel="canonical"[^>]+>/g), ['<link rel="canonical" href="' + url + '">']);
+        assert.deepEqual(Array.from(html.matchAll(/<meta property="(og:[^"]+)" content="([^"]*)">/g), (match) => match.slice(1)), [
+            ["og:title", title], ["og:type", "website"], ["og:url", url], ["og:image", image],
+            ["og:image:width", String(width)], ["og:image:height", String(height)], ["og:image:alt", alt],
+            ["og:description", description],
+        ]);
+        assert.doesNotMatch(html, /X-Robots-Tag|name="robots"/i);
+    }
+});
+
+test("Open Graph text overrides resolve independently without changing regular SEO tags", (context) => {
+    const root = createBuildProject(context);
+    const template = "<html><head>{{ shorty_seo() }}</head><body></body></html>";
+    const shared = { image: { url: "assets/sharing/poster.jpg", width: 1200, height: 630, alt: "Poster" } };
+    const sharedPath = path.join(root, "data/shared.json");
+    const page = { title: "Regular title", description: "Regular description" };
+    const cases = [
+        ["default", {}, "Regular title", "Regular description"],
+        ["title-only", { title: "Social <title>" }, "Social &lt;title&gt;", "Regular description"],
+        ["description-only", { description: 'Social "description"' }, "Regular title", "Social &quot;description&quot;"],
+        ["both", { title: "Social title", description: "Social description" }, "Social title", "Social description"],
+    ];
+    fs.writeFileSync(sharedPath, JSON.stringify({ seo: shared }));
+    for (const [id, openGraph] of cases) addPage(root, id, { ...page, seo: { openGraph } }, template);
+    addPage(root, "home", page, template);
+    const assertMetadata = (id, title, description) => {
+        const html = fs.readFileSync(path.join(root, "dist", id + ".html"), "utf8");
+        assert.ok(html.includes("<title>Regular title</title>"));
+        assert.ok(html.includes('<meta name="description" content="Regular description">'));
+        assert.ok(html.includes('<meta property="og:title" content="' + title + '">'));
+        assert.ok(html.includes('<meta property="og:description" content="' + description + '">'));
+    };
+    const result = runBuild(root);
+    assert.equal(result.status, 0, result.stderr);
+    for (const [id, , title, description] of cases) assertMetadata(id, title, description);
+    assertMetadata("home", "Regular title", "Regular description");
+
+    fs.writeFileSync(sharedPath, JSON.stringify({ seo: { ...shared,
+        openGraph: { title: "Shared OG title", description: "Shared OG description" }
+    } }));
+    const rebuilt = runBuild(root);
+    assert.equal(rebuilt.status, 0, rebuilt.stderr);
+    assertMetadata("home", "Shared OG title", "Shared OG description");
+    assertMetadata("title-only", "Social &lt;title&gt;", "Shared OG description");
+    assertMetadata("description-only", "Shared OG title", "Social &quot;description&quot;");
+});
+
+test("SEO is optional and leaves the existing robots and sitemap rules in control", (context) => {
+    const root = createBuildProject(context);
+    const manual = '<html><head><title>Handwritten</title><link rel="canonical" href="https://elsewhere.test/"></head><body></body></html>';
+    const optedIn = "<html><head>{{ shorty_seo() }}</head><body></body></html>";
+    addPage(root, "home", {}, manual);
+    addPage(root, "private", { title: "Private", noindex: true, sitemap: true }, optedIn);
+    addPage(root, "unlisted", { description: "Unlisted", sitemap: false }, optedIn);
+    addPage(root, "empty", {}, optedIn);
+    const output = path.join(root, "dist");
+    const baseline = runBuild(root);
+    assert.equal(baseline.status, 0, baseline.stderr);
+    const handwritten = fs.readFileSync(path.join(output, "home.html"), "utf8");
+    assert.ok(handwritten.includes('<link rel="canonical" href="https://elsewhere.test/">'));
+    addPage(root, "home", { seo: { openGraph: ["project content"] } }, manual);
+    const result = runBuild(root);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(path.join(output, "home.html"), "utf8"), handwritten);
+    const privateHtml = fs.readFileSync(path.join(output, "private.html"), "utf8");
+    assert.match(privateHtml, /<meta name="robots" content="noindex">/);
+    assert.doesNotMatch(privateHtml, /og:|name="description"/);
+    const unlisted = fs.readFileSync(path.join(output, "unlisted.html"), "utf8");
+    assert.match(unlisted, /<meta name="description" content="Unlisted">/);
+    assert.doesNotMatch(unlisted, /name="robots"|<title>|og:/);
+    const empty = fs.readFileSync(path.join(output, "empty.html"), "utf8");
+    assert.match(empty, /<link rel="canonical" href="https:\/\/example.test\/empty.html">/);
+    assert.doesNotMatch(empty, /<title>|name="description"|og:/);
+    assert.doesNotMatch(fs.readFileSync(path.join(output, "sitemap.xml"), "utf8"), /private\.html|unlisted\.html/);
+});
+
+test("invalid opted-in SEO values identify the page and field and preserve the last output", (context) => {
+    const root = createBuildProject(context);
+    const template = "<html><head>{{ shorty_seo() }}</head><body></body></html>";
+    const image = { url: "assets/sharing/poster.jpg", width: 1200, height: 630, alt: "Poster" };
+    fs.writeFileSync(path.join(root, "data/shared.json"), JSON.stringify({ seo: { image } }));
+    addPage(root, "home", { title: "Home" }, template);
+    const initial = runBuild(root);
+    assert.equal(initial.status, 0, initial.stderr);
+    const output = path.join(root, "dist");
+    const before = snapshotFiles(output);
+    for (const [seo, field] of [
+        [{ image: { url: image.url, alt: image.alt } }, "page.seo.image.width"],
+        [{ image: { ...image, width: 0 } }, "page.seo.image.width"],
+        [{ image: { ...image, height: 2.5 } }, "page.seo.image.height"],
+        [{ image: { ...image, alt: "  " } }, "page.seo.image.alt"],
+        [{ image: null }, "page.seo.image"],
+        ...["javascript:alert(1)", "//other.test/p.jpg", "../p.jpg", "assets/%2e%2e/p.jpg",
+            "assets\\poster.jpg", "assets/%5cposter.jpg", "https://", "https://user:pass@example.test/p.jpg"]
+            .map((url) => [{ image: { ...image, url } }, "page.seo.image.url"]),
+        [{ title: false }, "page.seo.title"],
+        [[], "page.seo"],
+        [{ openGraph: [] }, "page.seo.openGraph"],
+        [{ openGraph: { title: "  " } }, "page.seo.openGraph.title"],
+        [{ openGraph: { title: null } }, "page.seo.openGraph.title"],
+        [{ openGraph: { description: "" } }, "page.seo.openGraph.description"],
+        [{ openGraph: { description: 1 } }, "page.seo.openGraph.description"],
+    ]) {
+        addPage(root, "home", { seo }, template);
+        const invalid = runBuild(root);
+        assert.equal(invalid.status, 1, JSON.stringify(seo));
+        assert.ok(invalid.stderr.includes("Seite 'home'"), invalid.stderr);
+        assert.ok(invalid.stderr.includes(field), invalid.stderr);
+    }
+    const valid = runBuild(root, ["validate"]);
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.deepEqual(snapshotFiles(output), before);
+});
+
+test("configured home uses index.html and the website base in the sitemap", (context) => {
+    const root = createBuildProject(context);
+    const output = path.join(root, "dist");
+    addPage(root, "home", { title: "Home" },
+        '<html><head><link rel="canonical" href="https://canonical.test/"></head><body><a href="home.html">Explicit link</a></body></html>');
+    addPage(root, "about", { title: "About" });
+    const legacy = runBuild(root);
+    assert.equal(legacy.status, 0, legacy.stderr);
+    assert.equal(fs.existsSync(path.join(output, "home.html")), true);
+
+    setHomePage(root, "home", "https://example.test/section");
+    const validation = runBuild(root, ["validate"]);
+    assert.equal(validation.status, 0, validation.stderr);
+    const result = runBuild(root);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.existsSync(path.join(output, "home.html")), false);
+    assert.match(fs.readFileSync(path.join(output, "about.html"), "utf8"), /<h1>About<\/h1>/);
+    const index = fs.readFileSync(path.join(output, "index.html"), "utf8");
+    assert.match(index, /rel="canonical" href="https:\/\/canonical\.test\/"/);
+    assert.match(index, /href="home\.html">Explicit link/);
+    const sitemap = fs.readFileSync(path.join(output, "sitemap.xml"), "utf8");
+    assert.deepEqual(Array.from(sitemap.matchAll(/<loc>(.*?)<\/loc>/g), (match) => match[1]).sort(), [
+        "https://example.test/section/", "https://example.test/section/about.html"
+    ]);
+});
+
+test("sitemap and noindex settings still apply to the configured home page", (context) => {
+    const root = createBuildProject(context);
+    const output = path.join(root, "dist");
+    setHomePage(root, "home");
+    addPage(root, "about", { title: "About" });
+    for (const flags of [{ sitemap: false }, { sitemap: true, noindex: true }]) {
+        addPage(root, "home", { title: "Home", ...flags });
+        const result = runBuild(root);
+        assert.equal(result.status, 0, result.stderr);
+        const index = fs.readFileSync(path.join(output, "index.html"), "utf8");
+        assert.equal(index.includes('<meta name="robots" content="noindex">'), flags.noindex === true);
+        const sitemap = fs.readFileSync(path.join(output, "sitemap.xml"), "utf8");
+        assert.deepEqual(Array.from(sitemap.matchAll(/<loc>(.*?)<\/loc>/g), (match) => match[1]), [
+            "https://example.test/about.html"
+        ]);
+    }
+});
+
+test("unknown and colliding home page assignments fail without changing published output", (context) => {
+    const root = createBuildProject(context);
+    addPage(root, "index", { title: "Index" });
+    const legacy = runBuild(root);
+    assert.equal(legacy.status, 0, legacy.stderr);
+    const output = path.join(root, "dist");
+    const expected = snapshotFiles(output);
+    for (const [homePage, error] of [
+        ["missing", /site\.homePage.*unbekannte Seite: 'missing'/],
+        ["home", /Ausgabekollision für index\.html.*'home'.*'index'/]
+    ]) {
+        setHomePage(root, homePage);
+        for (const command of ["validate", "build"]) {
+            const result = runBuild(root, [command]);
+            assert.equal(result.status, 1);
+            assert.match(result.stderr, error);
+            assert.deepEqual(snapshotFiles(output), expected);
+        }
+    }
+
+    setHomePage(root, "index");
+    const valid = runBuild(root);
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.match(fs.readFileSync(path.join(output, "index.html"), "utf8"), /<h1>Index<\/h1>/);
+    assert.match(fs.readFileSync(path.join(output, "sitemap.xml"), "utf8"), /<loc>https:\/\/example\.test\/<\/loc>/);
+    assert.equal(fs.existsSync(path.join(output, "home.html")), true);
 });
 
 test("sitemap false excludes only that page", (context) => {
@@ -440,10 +826,11 @@ test("build reports component instance data that violates its schema", (context)
 
 test("build rejects unexpected arguments with usage exit code 2", (context) => {
     const root = createBuildProject(context);
-    const result = runBuild(root, ["build", "unexpected"]);
-
-    assert.equal(result.status, 2);
-    assert.match(result.stderr, /build benötigt keine zusätzlichen Argumente/);
+    for (const options of [["unexpected"], ["--component-css", "--component-css"]]) {
+        const result = runBuild(root, ["build", ...options]);
+        assert.equal(result.status, 2);
+        assert.match(result.stderr, /build benötigt keine zusätzlichen Argumente/);
+    }
 });
 
 test("build renders inherited layouts and nested components with explicit data", (context) => {
@@ -894,6 +1281,81 @@ function addNestedComponent(root, id, template, properties = { heading: { type: 
     fs.writeFileSync(path.join(directory, `${id}.js`), "export {};\n");
     fs.writeFileSync(path.join(directory, "assets/mark.svg"), "<svg></svg>");
 }
+
+test("component CSS export reuses one compile per used ID and preserves the stylesheet order", (context) => {
+    const root = createBuildProject(context);
+    addNestedComponent(root, "badge", "<span>{{ data.heading }}</span>");
+    addNestedComponent(root, "empty", "<span>{{ data.heading }}</span>");
+    addNestedComponent(root, "unused", "<span>{{ data.heading }}</span>");
+    fs.appendFileSync(path.join(root, "components/card/card.tpl"),
+        "{{ component('badge', {heading: data.heading}, 'badge') }}{{ component('empty', {heading: data.heading}, 'empty') }}");
+    addPage(root, "about", {}, "{{ component('card', {heading:'A second use'}, 'card') }}");
+    fs.appendFileSync(path.join(root, "components/card/card.scss"), '\n@debug "export-card"; .cascade { color: blue; }');
+    fs.appendFileSync(path.join(root, "components/badge/badge.scss"), '\n@debug "export-badge"; .cascade { color: red; }');
+    fs.writeFileSync(path.join(root, "components/empty/empty.scss"), '@debug "export-empty";');
+    fs.writeFileSync(path.join(root, "components/unused/unused.scss"), "@error 'Unused components should stay uncompiled';");
+    fs.appendFileSync(path.join(root, "assets/styles/site.scss"), "\n.cascade { color: green; }");
+    const output = path.join(root, "dist");
+    const standard = runBuild(root);
+    assert.equal(standard.status, 0, standard.stderr);
+    const baseline = snapshotFiles(output);
+    assert.ok([...baseline.keys()].every((name) => !name.startsWith("assets/component-")));
+
+    const exported = runBuild(root, ["build", "--component-css"]);
+    assert.equal(exported.status, 0, exported.stderr);
+    const snapshot = snapshotFiles(output);
+    const ids = ["badge", "card", "empty"];
+    const entries = ids.map((id) => `assets/component-${id}.css`);
+    assert.deepEqual([...snapshot.keys()].filter((name) => name.startsWith("assets/component-")).sort(), entries);
+    assert.deepEqual(exported.stderr.match(/DEBUG: export-\w+/g), ids.map((id) => `DEBUG: export-${id}`));
+    const fragments = entries.map((name) => snapshot.get(name));
+    assert.equal(fragments[2].length, 0);
+    assert.match(fragments[0].toString(), /color:red/);
+    assert.match(fragments[1].toString(), /color:blue/);
+    assert.deepEqual(Buffer.concat(fragments), baseline.get("assets/shorty.css"));
+    for (const [id, file, index] of [["badge", "mark.svg", 0], ["card", "card.svg", 1]]) {
+        const relative = `components/${id}/assets/${file}`;
+        assert.ok(fragments[index].includes(relative));
+        assert.ok(snapshot.has("assets/" + relative));
+    }
+    const html = snapshot.get("home.html").toString();
+    assert.ok(html.indexOf("assets/shorty.css") < html.indexOf("assets/styles/site.css"));
+    for (const entry of entries) snapshot.delete(entry);
+    assertSnapshotsEqual(snapshot, baseline);
+
+    fs.writeFileSync(path.join(root, "components/card/card.tpl"), "<article>{{ data.heading }}</article>");
+    const rebuilt = runBuild(root, ["build", "--component-css"]);
+    assert.equal(rebuilt.status, 0, rebuilt.stderr);
+    assert.equal(fs.existsSync(path.join(output, entries[0])), false);
+    assert.equal(fs.existsSync(path.join(output, entries[2])), false);
+    assert.ok(fs.existsSync(path.join(output, entries[1])));
+    const disabled = runBuild(root);
+    assert.equal(disabled.status, 0, disabled.stderr);
+    assert.equal(fs.existsSync(path.join(output, entries[1])), false);
+});
+
+test("component CSS export detects output collisions and keeps the last successful output", (context) => {
+    const root = createBuildProject(context);
+    const output = path.join(root, "dist");
+    const args = ["build", "--component-css"];
+    const successful = runBuild(root, args);
+    assert.equal(successful.status, 0, successful.stderr);
+    const expected = snapshotFiles(output);
+    for (const extension of ["css", "scss"]) {
+        const collision = path.join(root, `assets/component-card.${extension}`);
+        fs.writeFileSync(collision, ".project-owned { color: red; }");
+        const failed = runBuild(root, args);
+        assert.equal(failed.status, 1, failed.stderr);
+        assert.match(failed.stderr, /Asset-Konflikt.*assets\/component-card\.css.*Komponente 'card'/);
+        assertSnapshotsEqual(snapshotFiles(output), expected);
+        fs.unlinkSync(collision);
+    }
+    fs.writeFileSync(path.join(root, "components/card/card.scss"), "@error 'Invalid component style';");
+    const failed = runBuild(root, args);
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.match(failed.stderr, /Invalid component style/);
+    assertSnapshotsEqual(snapshotFiles(output), expected);
+});
 
 test("build validates direct maps, dynamic file IDs and registers nested resources", (context) => {
     const root = createBuildProject(context);

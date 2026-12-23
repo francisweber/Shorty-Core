@@ -32,43 +32,22 @@ Docker end-to-end/identity tests (Git checkout and Docker daemon required).
 They deliberately do not run inside the runtime image. The production runtime
 needs neither Git nor a Docker client/socket. No test cases were removed.
 
-From the full Core checkout, run the complete suite on the host:
+Run the host group from a disposable full Core checkout. The Inspector browser test uses Sass from the locked runtime dependencies and a local Chrome installation. Allow loopback connections. The Docker test target above runs the complementary CLI and Core groups, including PHP/Twig rendering.
 
 ```sh
-mise exec node@24.22.2 -- sh -c 'npm_config_cache=/private/tmp/shorty-npm-cache npm test'
-# Full qualification: explicitly enable E2E and supply the matching local image.
-SHORTY_DOCKER_INTEGRATION=1 SHORTY_IMAGE=shorty-runtime:2.0.0-<full-commit-sha> mise exec node@24.22.2 -- sh -c 'npm_config_cache=/private/tmp/shorty-npm-cache npm test'
+npm ci --prefix docker/runtime --ignore-scripts
+node --test tests/host/*.test.js
 ```
 
-The first command includes all three test directories but skips the opt-in Docker
-E2E case. Only the second command qualifies E2E; its image must already exist and
-match the checkout's HEAD/version/labels. Follow it with the `--target test` build
-above to test the runtime subset under the pinned container toolchain. A passing
-container subset alone is not full Core qualification.
-
-For Grid Foundation acceptance at commit `b3d6c0c1afc5b6edf060add16a2a9c4b9372367f`,
-the Host suite passed **157 tests, 0 failed, 1 skipped** and the Docker test
-target passed **116 tests, 0 failed, 0 skipped**. The opted-in Runtime E2E
-acceptance remains open until the commit-matched image is built from a temporary
-Shorty project and the integration test passes. Loopback access is required by
-Host tests; the Docker daemon is required for the image build and E2E. A writable
-temporary npm cache avoids reliance on host-global npm cache permissions.
-
-Run the Docker test group independently from the Core checkout:
+The host group skips the live Docker case by default. For full qualification, first initialize a disposable website at the same published commit, run `npm ci` and explicitly build its image with `npm exec -- shorty image build`. Back in the clean Core checkout, run:
 
 ```sh
-mise exec node@24.22.2 -- sh -c 'npm_config_cache=/private/tmp/shorty-npm-cache npm run test:container'
+SHORTY_DOCKER_INTEGRATION=1 \
+SHORTY_IMAGE="shorty-runtime:$(node -p "require('./package.json').version")-$(git rev-parse HEAD)" \
+node --test tests/host/*.test.js
 ```
 
-Build the E2E image with `shorty image build` from a temporary project initialized
-with this Core commit (do not use a customer project), then run the test from the
-Core checkout with `SHORTY_DOCKER_INTEGRATION=1` and
-`SHORTY_IMAGE=shorty-runtime:2.0.0-b3d6c0c1afc5b6edf060add16a2a9c4b9372367f`.
-
-New host-dependent tests belong in `tests/host/`; runtime tests belong in
-`tests/cli/` or `tests/core/`. `npm test` automatically discovers both categories.
-No test-name filters or additional environment-dependent skips are introduced.
-
+The integration test checks the image tag and OCI labels against the CLI version and checkout HEAD. It never builds or pulls an image. An uncommitted source tree cannot establish this release identity. A native `npm test` also needs the rendering dependencies on the host. The split workflow above keeps PHP and Composer in Docker.
 
 ## Optional image encoder
 

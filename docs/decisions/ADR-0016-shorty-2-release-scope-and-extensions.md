@@ -50,12 +50,12 @@ The generated website remains static. It must not need Shorty, Docker, PHP, Node
 - ADR-0014 remains the standard runtime architecture.
 - ADR-0015 remains the design direction for the optional future Figma-to-Shorty extension.
 
-## Release configuration
+## Historical release configuration (2.0.0 design)
 
 - The stable Shorty 2.0 CLI package version is `2.0.0`. It is independent of the Docker Runtime manifest version `0.1.0`; Runtime image tags use the CLI version and full Git commit.
 - The host package requires Node.js `>=24` and npm `>=10.2.0`; the Host CLI checks these requirements and checks Git before project initialization.
 - `shorty init` now generates the agreed neutral scaffold with one minimal example page and no Button or Form examples. The change is part of Core project initialization, not an additional Starter Kit.
-- The neutral initializer contains one minimal example page and a small base stylesheet, but no design tokens, grid, UI components, or visual design system.
+- The original scaffold excluded a grid. [ADR-0018](ADR-0018-shared-layout-foundation.md) adds an editable Grid Foundation to new projects without prescribing a visual system.
 
 ## Consequences
 

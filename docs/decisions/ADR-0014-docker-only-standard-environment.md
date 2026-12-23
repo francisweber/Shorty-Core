@@ -38,7 +38,7 @@ Polling is the standard Live-Reload mechanism. Compose Watch is not maintained a
 - Project dependency installation and Shorty upgrades are deliberate operations. An existing project does not silently move to a newer Git tag, commit, or image.
 - A local image is associated with the exact Shorty release and commit from which it was built. No registry is needed to distribute or refresh that image on a developer's machine.
 - Image construction must exclude website projects and test fixtures. Only the runtime source and its locked dependencies belong in the Shorty image.
-- The current Mise setup remains available only as a migration fallback until the acceptance tests and native platform matrix are complete; it is not a continuing supported workflow.
+- Mise may select host tools. It does not replace the Docker runtime.
 - Cross-platform claims must be limited to the platforms and architectures actually tested. The WP2 results do not prove native Windows, Linux, or Intel-Mac support.
 - Shorty must not add telemetry, background communication, or paid external API dependencies. Network access is limited to explicitly required public Git and package/base-image downloads.
 
@@ -52,7 +52,7 @@ The existing `shorty.lock.json` compatibility path may be removed only after the
 
 - The current Docker Runtime implementation pins Node.js `24.22.2`, npm `12.2.2`, PHP `8.5.12`, Composer `2.11.1`, Twig `3.30.0`, AJV `8.20.0`, and Sass `1.108.2`; the Dockerfile pins its Node and PHP base-image digests. Final production qualification of these pins and native validation across the target platforms remain outstanding.
 - The host Node.js/npm minimums and preflight behavior are implemented as Node.js `>=24` and npm `>=10.2.0`; broader platform validation of these host requirements remains part of the platform test matrix.
-- The host CLI package is version `2.0.0`. The separate Runtime npm manifest remains `0.1.0`; image identity uses the host CLI version plus the full locked Git commit.
+- The host CLI package in this candidate is version `2.1.0`. The separate Runtime npm manifest remains `0.1.0`; image identity uses the host CLI version plus the full locked Git commit.
 - Project configuration requires an absolute HTTP(S) `site.url` for validation and builds. `shorty init` leaves an explicit empty placeholder, and older projects must add their actual site URL before using these commands.
 - How the project-local launcher is exposed consistently across shells without a global installation.
 - Whether Docker Compose is needed internally or the launcher should use the Docker CLI directly.

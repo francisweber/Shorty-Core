@@ -204,7 +204,7 @@ test("runtime image tag must match the current Shorty version and contain a full
         version: SHORTY_VERSION,
         commit
     });
-    assert.throws(() => runtimeImageIdentity(`${IMAGE_REPOSITORY}:0.1.0-${commit}`), /erwartet wird 2\.0\.0/);
+    assert.throws(() => runtimeImageIdentity(`${IMAGE_REPOSITORY}:0.1.0-${commit}`), error => error.message.includes(`erwartet wird ${SHORTY_VERSION}.`));
     assert.throws(() => runtimeImageIdentity(`${IMAGE_REPOSITORY}:wp3g65-test`), /vollständiger-Commit-SHA/);
 });
 
@@ -373,6 +373,7 @@ test("Docker runtime integration: init, validate, build, error safety, serve, re
     const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
     assert.deepEqual(config.site, { url: "" });
     config.site.url = "https://example.test/";
+    config.site.homePage = "home";
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
     assertShortySucceeded(runShorty(project, ["validate"], integrationEnv), ["validate"]);
     const built = runShorty(project, ["build"], integrationEnv);
@@ -380,9 +381,10 @@ test("Docker runtime integration: init, validate, build, error safety, serve, re
     assert.equal(fs.existsSync(path.join(project, "dist/components.html")), false);
     assert.equal(fs.existsSync(path.join(project, "dist/assets/preview")), false);
     assert.equal(fs.existsSync(path.join(project, "dist/assets/pages/inspector/grid-diagnostics.js")), false);
-    const htmlPath = path.join(project, "dist", "home.html");
+    const htmlPath = path.join(project, "dist", "index.html");
     assert.ok(fs.existsSync(htmlPath), "Build-Ausgabe muss auf dem Host erscheinen");
-    assert.ok(fs.existsSync(path.join(project, "dist", "sitemap.xml")), "Sitemap muss auf dem Host erscheinen");
+    assert.equal(fs.existsSync(path.join(project, "dist", "home.html")), false);
+    assert.match(fs.readFileSync(path.join(project, "dist", "sitemap.xml"), "utf8"), /<loc>https:\/\/example\.test\/<\/loc>/);
     assert.equal(fs.statSync(htmlPath).isFile(), true);
 
     const originalHtml = fs.readFileSync(htmlPath);

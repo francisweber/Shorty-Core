@@ -2,9 +2,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://shorty.dev/schemas/page-data.schema.json",
   "title": "Shorty page data",
-  "description": "Validates the optional Shorty page indexing properties while leaving project-specific page content open.",
+  "description": "Validates optional Shorty page routing and indexing properties while leaving project-specific page content open.",
   "type": "object",
+  "$defs": {
+    "openGraphText": {
+      "description": "Optional seo.openGraph object for page or shared data. Shorty validates it when rendering shorty_seo().",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "pattern": "\\S" },
+        "description": { "type": "string", "pattern": "\\S" }
+      }
+    }
+  },
   "properties": {
+    "publicPath": {
+      "type": "string",
+      "pattern": "^/(?:[a-z0-9][a-z0-9-]*/)+$",
+      "description": "Optional site-relative directory path, for example /references/example/."
+    },
     "sitemap": {
       "type": "boolean",
       "description": "Set to false to exclude this page from sitemap.xml."
