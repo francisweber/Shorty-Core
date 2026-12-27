@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawn, spawnSync } = require("node:child_process");
+const { wantsBuildJson, parseBuildOptions, buildFailure } = require("../src/build-cli");
 const SHORTY_PACKAGE = require("../package.json");
 const SHORTY_PACKAGE_ROOT = path.resolve(__dirname, "..");
 const SHORTY_PACKAGE_LOCK_NAME = `node_modules/${SHORTY_PACKAGE.name}`;
@@ -62,7 +63,7 @@ Verwendung:
 
   npm exec -- shorty init [project-directory]
   npm exec -- shorty validate
-  npm exec -- shorty build [--component-css]
+  npm exec -- shorty build [--component-css] [--format text|json]
   npm exec -- shorty serve [port]
   npm exec -- shorty install foundation
   npm exec -- shorty install starter-kit --source <verzeichnis> [--all | --components <ids>]
@@ -112,7 +113,7 @@ function parseCommand(argv, env = process.env) {
         return { error: "Unbekannter Image-Befehl. Verwende 'shorty image build' oder 'shorty image --help'.", usage: true, helpCommand: "image" };
     }
 
-    if (argv.includes("--help") || argv.includes("-h")) return { help: true };
+    if (!wantsBuildJson(argv) && (argv.includes("--help") || argv.includes("-h"))) return { help: true };
 
     const [command, ...args] = argv;
     if (!SUPPORTED_COMMANDS.has(command)) {
@@ -136,10 +137,8 @@ function parseCommand(argv, env = process.env) {
     }
 
     if (command === "build") {
-        if (args.length > 1 || (args.length === 1 && args[0] !== "--component-css")) {
-            return { error: "Fehler: build benötigt keine zusätzlichen Argumente außer der optionalen Angabe --component-css." };
-        }
-        return { command, args };
+        const options = parseBuildOptions(args);
+        return options.error ? options : { command, args };
     }
 
     if (["validate", "component:list"].includes(command)) {
@@ -559,7 +558,7 @@ async function installShortyLocally(targetPath, identity, { env, spawnImpl, sign
 function createProjectScaffold(targetPath, write, writeError) {
     const availability = checkScaffoldTarget(targetPath, writeError);
     if (availability.error) return { code: availability.code };
-    const { STARTER_FILES, projectName } = availability;
+    const { STARTER_FILES, STARTER_SITE, projectName } = availability;
     const configPath = path.join(targetPath, "shorty.config.json");
     const ignorePath = path.join(targetPath, ".gitignore");
     const gitignoreRules = ["node_modules/", "dist/"];
@@ -595,7 +594,7 @@ function createProjectScaffold(targetPath, write, writeError) {
             fs.writeFileSync(filePath, content, { encoding: "utf8", flag: "wx" });
             createdFiles.push(filePath);
         }
-        fs.writeFileSync(configPath, `${JSON.stringify({ configVersion: 1, project: { name: projectName }, site: { url: "" } }, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+        fs.writeFileSync(configPath, `${JSON.stringify({ configVersion: 1, project: { name: projectName }, site: STARTER_SITE }, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
         createdFiles.push(configPath);
         if (!fs.existsSync(ignorePath)) {
             fs.writeFileSync(ignorePath, `${gitignoreRules.join("\n")}\n`, { encoding: "utf8", flag: "wx" });
@@ -625,7 +624,7 @@ function createProjectScaffold(targetPath, write, writeError) {
     write(`Shorty ${SHORTY_PACKAGE.version} ist lokal installiert.`);
     write("package-lock.json bindet die Shorty-Abhängigkeit an einen Git-Commit.");
     write("");
-    write("Angelegt: neutrale Projektstruktur mit Konfiguration, minimaler Beispielseite, Seitendaten und gemeinsamer SCSS-Grid-Foundation.");
+    write("Angelegt: neutrale Projektstruktur mit Konfiguration, Startseite, 404-Seite, Seitendaten und gemeinsamer SCSS-Grid-Foundation.");
     write("");
     write("Trage zunächst eine echte HTTP(S)-Basis-URL unter site.url in shorty.config.json ein.");
     write("");
@@ -651,7 +650,7 @@ function checkScaffoldTarget(targetPath, writeError = console.error) {
         return { error: true, code: 1 };
     }
 
-    const { STARTER_FILES } = require("../src/core/project/starter-template");
+    const { STARTER_FILES, STARTER_SITE } = require("../src/core/project/starter-template");
     const ignorePath = path.join(targetPath, ".gitignore");
     if (fs.existsSync(ignorePath) && fs.lstatSync(ignorePath).isSymbolicLink()) {
         writeError(".gitignore ist ein Symlink und wird nicht verändert.");
@@ -685,7 +684,7 @@ function checkScaffoldTarget(targetPath, writeError = console.error) {
         if (relative.endsWith(".json")) JSON.parse(content);
     }
 
-    return { projectName, STARTER_FILES };
+    return { projectName, STARTER_FILES, STARTER_SITE };
 }
 
 function hasSymlinkInPath(root, candidate) {
@@ -784,6 +783,7 @@ function runProcess(command, args, {
     cwd,
     env = process.env,
     inheritStdout = false,
+    captureStdout = false,
     inheritStdin = false
 } = {}) {
     let child;
@@ -791,7 +791,7 @@ function runProcess(command, args, {
         child = spawnImpl(command, args, {
             cwd,
             env,
-            stdio: [inheritStdin ? "inherit" : "ignore", inheritStdout ? "inherit" : "ignore", "pipe"]
+            stdio: [inheritStdin ? "inherit" : "ignore", captureStdout ? "pipe" : inheritStdout ? "inherit" : "ignore", "pipe"]
         });
     } catch (error) {
         return Promise.resolve({ code: 127, error, stderr: "" });
@@ -799,6 +799,11 @@ function runProcess(command, args, {
 
     let spawnError = null;
     let stderr = "";
+    let stdout = "";
+    if (captureStdout && child.stdout) {
+        child.stdout.setEncoding("utf8");
+        child.stdout.on("data", (chunk) => { stdout += chunk; });
+    }
     let interrupted = null;
     if (child.stderr && typeof child.stderr.on === "function") {
         child.stderr.setEncoding?.("utf8");
@@ -833,7 +838,7 @@ function runProcess(command, args, {
                     : interrupted || signal
                         ? 130
                         : code ?? 1;
-            resolve({ code: exitCode, error: spawnError, signal: signal || interrupted, stderr });
+            resolve({ code: exitCode, error: spawnError, signal: signal || interrupted, stderr, ...(captureStdout ? { stdout } : {}) });
         });
     });
 }
@@ -860,9 +865,10 @@ async function checkDockerAvailability(options = {}) {
     return { code: 0 };
 }
 
-async function executeDocker({ command, args, projectRoot, cwd, installation, env = process.env, spawnImpl = spawn, signalSource = process }, writeError = console.error) {
+async function executeDocker({ command, args, projectRoot, cwd, installation, json = false, env = process.env, spawnImpl = spawn, signalSource = process }, writeError = console.error) {
     const selected = resolvePinnedImage(env.npm_config_local_prefix || cwd || projectRoot, env);
     if (selected.error) {
+        if (json) return { code: 1, failure: "Keine gültige Shorty-Git-Bindung in package-lock.json." };
         writeError(selected.error);
         return { code: 1 };
     }
@@ -878,6 +884,7 @@ async function executeDocker({ command, args, projectRoot, cwd, installation, en
         return { code: 127 };
     }
     if (inspected.code !== 0) {
+        if (json) return { code: 1, failure: "Lokales Runtime-Image nicht verfügbar. Prüfe Docker und führe shorty image build aus." };
         writeError(`Das Shorty-Runtime-Image ${selected.image} ist lokal nicht vorhanden. Es wurde nichts heruntergeladen oder gebaut. Erstelle es später ausdrücklich mit "shorty image build".`);
         return { code: 1 };
     }
@@ -892,7 +899,7 @@ async function executeDocker({ command, args, projectRoot, cwd, installation, en
     }
 
     const dockerArgs = buildDockerArgs({ command, args, projectRoot, image: selected.image, installation });
-    const result = await runProcess("docker", dockerArgs, { cwd: projectRoot, env, spawnImpl, signalSource, inheritStdout: true,
+    const result = await runProcess("docker", dockerArgs, { cwd: projectRoot, env, spawnImpl, signalSource, inheritStdout: true, captureStdout: json,
         inheritStdin: Boolean(installation?.target === "starter-kit" && installation.interactive && !installation.dryRun) });
     if (result.error) {
         writeError(`Docker konnte nicht gestartet werden: ${result.error.message}`);
@@ -901,7 +908,7 @@ async function executeDocker({ command, args, projectRoot, cwd, installation, en
     if (command === "serve" && result.code !== 0 && /port is already allocated|address already in use/i.test(result.stderr)) {
         writeError(`Host-Port ${args[0]} ist belegt. Wähle einen anderen Port: shorty serve <port>.`);
     }
-    return { code: result.code };
+    return json ? result : { code: result.code };
 }
 
 function buildImageDockerArgs(identity, dockerfile, packageRoot = SHORTY_PACKAGE_ROOT) {
@@ -965,6 +972,21 @@ async function executeImageBuild({ projectRoot, cwd, env = process.env, spawnImp
     return { code: 0 };
 }
 
+function isBuildResponse(response, exitCode) {
+    if (response?.schemaVersion !== 1 || response.command !== "build" || response.ok !== (exitCode === 0)
+        || !Array.isArray(response.diagnostics)) return false;
+    const { data, diagnostics } = response;
+    if (!response.ok) {
+        return data === null && diagnostics.some(item => item?.severity === "error"
+            && typeof item.code === "string" && typeof item.message === "string");
+    }
+    return typeof data?.output === "string" && typeof data.deploymentPath === "string"
+        && Array.isArray(data.pages) && data.pages.length > 0 && data.pages.every(page =>
+            typeof page?.pageId === "string" && typeof page.filename === "string"
+            && (page.urlPath === null || typeof page.urlPath === "string") && typeof page.assetBase === "string"
+            && Array.isArray(page.components) && page.components.every(id => typeof id === "string"));
+}
+
 async function run(argv, {
     cwd = process.cwd(),
     env = process.env,
@@ -979,12 +1001,19 @@ async function run(argv, {
     checkGit = checkGitAvailability,
     signalSource = process
 } = {}) {
+    const json = wantsBuildJson(argv);
+    function fail(status, code, message, text = message) {
+        if (json) write(JSON.stringify(buildFailure(code, message)));
+        else writeError(text);
+        return status;
+    }
     const parsed = parseCommand(argv, env);
     if (parsed.help) {
         showHelp(write, parsed.helpCommand || (argv[0] === "init" ? "init" : null));
         return 0;
     }
     if (parsed.error) {
+        if (json) return fail(2, "SHORTY_BUILD_USAGE", parsed.error);
         writeError(parsed.error);
         if (parsed.usage) showHelp(writeError, parsed.helpCommand);
         return 2;
@@ -994,12 +1023,10 @@ async function run(argv, {
     try {
         hostToolchain = await checkToolchain({ env, nodeVersion, spawnSyncImpl });
     } catch (error) {
-        writeError(`Host-Toolchain-Prüfung fehlgeschlagen: ${error.message}`);
-        return 1;
+        return fail(1, "SHORTY_HOST_TOOLCHAIN", "Host-Toolchain-Prüfung fehlgeschlagen.", `Host-Toolchain-Prüfung fehlgeschlagen: ${error.message}`);
     }
     if (hostToolchain.code !== 0) {
-        writeError(hostToolchain.message);
-        return hostToolchain.code;
+        return fail(hostToolchain.code, "SHORTY_HOST_TOOLCHAIN", "Node.js- oder npm-Voraussetzungen nicht erfüllt.", hostToolchain.message);
     }
     if (parsed.command === "init") {
         let git;
@@ -1019,8 +1046,7 @@ async function run(argv, {
     try {
         projectRoot = resolveProjectRoot(parsed.command, parsed.args, cwd);
     } catch (error) {
-        writeError(error.message);
-        return 1;
+        return fail(1, "SHORTY_PROJECT_CONFIG_NOT_FOUND", "Keine lesbare shorty.config.json im Projekt gefunden.", error.message);
     }
 
     let installation = parsed.installation;
@@ -1049,10 +1075,11 @@ async function run(argv, {
         try {
             docker = await checkDocker({ cwd, env, spawnImpl, signalSource });
         } catch (error) {
-            writeError(`Docker-Prüfung fehlgeschlagen: ${error.message}`);
-            return 1;
+            return fail(1, "SHORTY_DOCKER_UNAVAILABLE", "Docker-Prüfung fehlgeschlagen.", `Docker-Prüfung fehlgeschlagen: ${error.message}`);
         }
         if (docker.code !== 0) {
+            if (json) return fail(docker.code, "SHORTY_DOCKER_UNAVAILABLE",
+                docker.code === 127 ? "Docker wurde nicht gefunden." : "Der Docker-Daemon ist nicht erreichbar.");
             if (docker.message) writeError(docker.message);
             return docker.code;
         }
@@ -1073,11 +1100,25 @@ async function run(argv, {
                 ? await initializeHostProject({ ...request, spawnImpl, signalSource }, write, writeError)
                 : parsed.command === "image:build"
                     ? await executeImageBuild({ ...request, spawnImpl, signalSource }, write, writeError)
-                    : await executeDocker({ ...request, spawnImpl, signalSource }, writeError);
+                    : await executeDocker({ ...request, json, spawnImpl, signalSource }, writeError);
+        if (json) {
+            // Wait for Docker to exit before forwarding a single, consistent document.
+            let response;
+            try {
+                response = JSON.parse(result.stdout);
+            } catch {
+                return fail(result.code || 1, "SHORTY_RUNTIME_ERROR",
+                    result.failure || "Docker lieferte kein gültiges Build-Ergebnis. Prüfe Runtime-Image und Docker-Ausgabe.");
+            }
+            if (!isBuildResponse(response, result.code)) {
+                return fail(result.code || 1, "SHORTY_RUNTIME_ERROR", "Ungültiges oder widersprüchliches Build-Ergebnis der Runtime.");
+            }
+            write(JSON.stringify(response));
+            return result.code;
+        }
         return typeof result === "number" ? result : result?.code ?? 1;
     } catch (error) {
-        writeError(`Shorty-Launcher fehlgeschlagen: ${error.message}`);
-        return 1;
+        return fail(1, "SHORTY_RUNTIME_ERROR", "Shorty-Launcher fehlgeschlagen.", `Shorty-Launcher fehlgeschlagen: ${error.message}`);
     }
 }
 

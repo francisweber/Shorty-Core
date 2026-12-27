@@ -14,21 +14,23 @@ The source could change in a later, concrete integration, provided the normalize
 
 The first implementation uses JSON as the content source.
 
-The page ID links the template to its data. The template controls composition and order. The page JSON holds metadata, while each file-backed component instance has its own JSON file.
+The internal page ID links the template to its data independently of the output filename. The template controls composition and order. The page JSON holds metadata, while each file-backed component instance has its own JSON file.
 
 ```text
 pages/
-└── home/
-    └── home.tpl
+├── home/home.tpl
+└── not-found/not-found.tpl
+
 data/
 ├── shared.json (optional)
 └── pages/
-    └── home/
-        ├── page.json
-        └── components/
-            ├── gallery-main.json
-            ├── gallery-references.json
-            └── teaser-intro.json
+    ├── home/
+    │   ├── page.json
+    │   └── components/
+    │       ├── gallery-main.json
+    │       ├── gallery-references.json
+    │       └── teaser-intro.json
+    └── not-found/page.json
 
 components/
 ├── gallery/
@@ -69,13 +71,15 @@ Put project-wide content in an optional `shared.json` in the configured data dir
 
 Page data remains under `page`. To pass shared content to a component, use the existing direct-data form, for example `{{ component('contact', shared.contact, 'footer-contact') }}`. The component receives the supplied fields under `data` and validates them against its existing schema. Page-local instance files and their two-argument calls remain supported.
 
+New projects assign `home` and `not-found` in `shorty.config.json`. Existing projects without these assignments keep their original filenames, including `home.html` for a page named `home`.
+
 With optional `site.homePage`, the selected internal page ID keeps its existing template and data paths. The build writes only `index.html` for that page. Its public URL is the website base `site.url` with a trailing slash, including any deployment subpath. Other pages keep their existing output paths. Validate and build reject an unknown home page ID or a collision with a separate `index` page. In local development, `/` serves `index.html` and returns 404 if that file is missing. Projects without `site.homePage` retain the existing preview fallback. Explicit links and canonical tags are rendered as authored.
 
-Figma Importer workflows that opt in to `site.homePage` must update generated-output checks and reports that assume `<page-id>.html`. Their review overview must use a separate path so it cannot collide with the website’s `dist/index.html`. Existing imports can keep their output paths by omitting `site.homePage`.
+The integrated project preview in Figma Importer 0.1.2 reserves `dist/index.html` for its overview. It cannot share that file with a website home page. Keep that workflow on its verified Core revision with classic page filenames. External tools consuming [build JSON v1](06-machine-readable-tooling-contracts.md#67-json-result-envelope) should use the reported filenames and keep review pages outside the production directory.
 
-A non-home page may set `publicPath` in its `page.json`, for example `"/references/example/"`. The build writes `references/example/index.html` without an additional `<page-id>.html` for that page. The development server serves the trailing-slash URL. The sitemap appends the same path to `site.url`, including any deployment subpath. Output checks in external tools must account for both optional routing settings.
+A page without a home or error assignment may set `publicPath` in its `page.json`, for example `"/references/example/"`. The build writes `references/example/index.html` without an additional `<page-id>.html` for that page. The development server serves the trailing-slash URL. The sitemap appends the same path to `site.url`, including any deployment subpath. Output checks in external tools must account for all configured routes.
 
-Shorty adjusts generated CSS, module and `image()` URLs for the output directory depth. For URLs authored in page templates and layouts, `assetBase` is an empty string at the output root and a relative prefix on nested pages. For example, `{{ assetBase }}assets/images/logo.svg` becomes `../../assets/images/logo.svg` at `/references/example/`. Components that need project-authored URLs can receive them as data. Shorty leaves explicit links, canonical tags and asset references in authored markup as written.
+Shorty adjusts generated CSS, module and `image()` URLs for the output directory depth. For URLs authored in regular page templates and layouts, `assetBase` is an empty string at the output root and a relative prefix on nested pages. For example, `{{ assetBase }}assets/images/logo.svg` becomes `../../assets/images/logo.svg` at `/references/example/`. Components that need project-authored URLs can receive them as data. Shorty leaves explicit links, canonical tags and asset references in authored markup as written.
 
 In production, Shorty appends a content-derived `?v=<hash>` to stylesheet links it generates for the component bundle, compiled project SCSS, and copied project CSS. The version is computed from the final CSS bytes, so unchanged output keeps the same URL. CSS filenames and relative paths inside the stylesheets stay the same. Development builds and references written directly in templates keep their existing URLs. When publishing a build, deploy the assets before switching the HTML to the new versions.
 
@@ -87,12 +91,28 @@ A consuming system can load the individual files in the same component ID order 
 
 The opt-in build reports collisions with project assets at the generated paths. Each successful build replaces the output directory, removing exports for unused components and, when run without the option, all previously generated individual stylesheets. A failed build retains the last successful output.
 
+### Website 404 page
+
+`site.notFoundPage` selects a regular project page for `404.html`. Without that setting even a page named `not-found` retains its ordinary route. Shorty adds no navigation entry. The assigned page always has effective `noindex` and stays out of the sitemap. `shorty_seo()` emits only the available title and description, without canonical or Open Graph tags. Handwritten metadata remains project-owned.
+
+The browser keeps the unknown request URL. On this page `assetBase` is `/` in development and the deployment path from `site.url` in production, e.g. `/portfolio/`. Generated stylesheet, module and responsive image URLs use this prefix, including every `srcset` candidate. Use it for local favicon links, navigation and form actions. Pass project URLs as explicit component data, for example:
+
+```twig
+{{ component('nav', { home: assetBase, logo: assetBase ~ 'assets/images/logo.svg' }, 'error-nav') }}
+```
+
+This example assumes the home page is at the site root. Otherwise append its actual path, e.g. `assetBase ~ 'home.html'`. Keep local fragments such as `#info` and external URLs unchanged. Relative backgrounds, fonts and module imports resolve against their own CSS or JavaScript files.
+
+`shorty serve` returns the error document with HTTP 404 and Live Reload for missing page URLs, without redirecting. Missing assets and technical endpoints keep their own responses. A direct request for `/404.html` returns HTTP 200.
+
+In production configure the host to serve the document internally with status 404. For Apache use `ErrorDocument 404 /404.html` at the domain root or `ErrorDocument 404 /portfolio/404.html` for a deployment under `/portfolio/`. Keep missing asset responses separate. Shorty writes no server configuration. For a CMS, use the rendered page as the design reference for its native 404 handler.
+
 ### Optional SEO and Open Graph metadata
 
 To opt in, place `{{ shorty_seo() }}` once in the base layout's `<head>` and remove the corresponding hand-authored tags from that layout. Layouts without this call keep their existing metadata and canonical tags. The synthetic component showcase has no public SEO URL.
 
 - **Title and description** resolve in order from `page.seo.title` and `page.seo.description`, the existing `page.title` and `page.description`, then `shared.seo.title` and `shared.seo.description`. Each field falls back independently. The renderer omits absent title and description fields.
-- **Canonical and `og:url`** use the same public route and `site.url` as the sitemap, including the home page, custom paths and deployment subpaths.
+- **Canonical and `og:url`** on regular pages use the same public route and `site.url` as the sitemap, including the home page, custom paths and deployment subpaths.
 - **Sharing image** comes from `page.seo.image` or `shared.seo.image`. A page image replaces the entire shared object. Supply `url`, positive integer pixel dimensions `width` and `height`, and nonempty descriptive `alt` text. Absolute HTTP(S) URLs and deployment-relative asset paths such as `assets/social/cover.jpg` are accepted. A single leading slash on a local path still resolves under the deployment base. Use a published asset with the supplied dimensions.
 - **Open Graph** is emitted when a resolved Open Graph title, public URL and valid sharing image are available. The type is `website`. For each of `title` and `description`, Shorty first looks in `page.seo.openGraph`, then in `shared.seo.openGraph`, then uses the corresponding resolved SEO value. Set either field independently. These overrides affect only the social tags. If no description resolves, Shorty omits `og:description`. Explicit values must be nonempty strings. The [Open Graph text schema](../schemas/page-data.schema.json#/$defs/openGraphText) describes the opt-in object for tooling.
 
@@ -100,7 +120,7 @@ SEO values used by the helper are validated during rendering. Errors identify th
 
 ### Sitemap and indexing
 
-Automatic XML sitemap generation is part of every successful build. The project configuration must provide an absolute HTTP(S) base URL as `site.url`; initialization deliberately uses an empty placeholder that must be replaced before validation or build. Shorty derives sitemap entries from discovered pages and their public paths, independently of navigation. Each page is included by default. In `data/pages/<page-id>/page.json`, optional `sitemap: false` excludes that page, while `noindex: true` emits `<meta name="robots" content="noindex">` and excludes the page regardless of `sitemap`. The sitemap is written inside the build staging output and promoted with the rest of the output, so a failed build retains the last successful output. URL components are encoded and XML special characters escaped.
+Automatic XML sitemap generation is part of every successful build. The project configuration must provide an absolute HTTP(S) base URL as `site.url`; initialization deliberately uses an empty placeholder that must be replaced before validation or build. Shorty derives sitemap entries from discovered pages and their public paths, independently of navigation. Regular pages are included by default. The assigned error page is always excluded. In `data/pages/<page-id>/page.json`, optional `sitemap: false` excludes that page, while `noindex: true` emits `<meta name="robots" content="noindex">` and excludes the page regardless of `sitemap`. The sitemap is written inside the build staging output and promoted with the rest of the output, so a failed build retains the last successful output. URL components are encoded and XML special characters escaped.
 
 `shorty serve` sends `X-Robots-Tag: noindex` on HTML responses. Assets, redirects and the live-reload event stream keep their own headers. This HTTP policy applies at serve time. Configure the equivalent header at the hosting layer for statically hosted previews.
 

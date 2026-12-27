@@ -97,3 +97,26 @@ test('animated WebP is reported rather than silently flattened',async t=>{
     const meta=await sharp(path.join(f.root,'assets/animated.webp')).metadata();assert.equal(meta.pages,2);fs.writeFileSync(f.template,'{{image("assets/animated.webp","100vw").src}}');assert.throws(()=>buildProject(f.project()),/statische/);
     const png=fs.readFileSync(path.join(f.root,'assets/photo.png'));const control=Buffer.alloc(20);control.writeUInt32BE(8,0);control.write('acTL',4);control.writeUInt32BE(2,8);control.writeUInt32BE(require('node:zlib').crc32(control.subarray(4,16)),16);fs.writeFileSync(path.join(f.root,'assets/animated.png'),Buffer.concat([png.subarray(0,33),control,png.subarray(33)]));fs.writeFileSync(f.template,'{{image("assets/animated.png","100vw").src}}');assert.throws(()=>buildProject(f.project()),/statische/);
 });
+
+test('404 image URLs use the deployment path in production and local root during serve', async t => {
+    const f = await fixture(t);
+    const config = path.join(f.root, 'shorty.config.json');
+    const settings = JSON.parse(fs.readFileSync(config));
+    settings.site = {url:'https://example.test/portfolio/', notFoundPage:'home'};
+    fs.writeFileSync(config, JSON.stringify(settings));
+    fs.writeFileSync(path.join(f.root, 'assets/logo.svg'), '<svg/>');
+    fs.appendFileSync(f.template, '{{ image("assets/logo.svg").src }}');
+    for (const development of [false, true]) {
+        buildProject(f.project(), {development});
+        const html = fs.readFileSync(path.join(f.root, 'dist/404.html'), 'utf8');
+        const prefix = development ? '/' : '/portfolio/';
+        assert.ok(html.includes(prefix + 'assets/logo.svg'));
+        assert.ok(html.includes('src="' + prefix + 'assets/shorty-images/'));
+        const candidates = html.match(/srcset="([^"]+)"/)[1].split(', ');
+        assert.equal(candidates.length, 3);
+        for (const candidate of candidates) {
+            assert.ok(candidate.startsWith(prefix + 'assets/shorty-images/'));
+            assert.ok(fs.existsSync(path.join(f.root, 'dist', candidate.split(' ')[0].slice(prefix.length))));
+        }
+    }
+});

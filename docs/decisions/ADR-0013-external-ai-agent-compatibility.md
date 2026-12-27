@@ -25,7 +25,7 @@ The platform must provide, as these capabilities are implemented:
 
 Shorty does not include a built-in AI agent in v1. It does not grant external agents special privileges or bypass project validation. Publishing or deploying generated output remains an explicit developer-controlled action.
 
-The component metadata v1 schema and its validation are implemented. The JSON result envelope, JSON-mode CLI output, complete diagnostic structure, and broader programmatic command contract remain proposed in [Machine-readable component and CLI contracts](../06-machine-readable-tooling-contracts.md) and are not implemented. Agent-specific integration conventions must build on shared interfaces rather than create a separate privileged API.
+The component metadata v1 schema and its validation are implemented. The production build implements the [versioned JSON result and diagnostic contract](../06-machine-readable-tooling-contracts.md#67-json-result-envelope) through `shorty build --format json`. Other JSON commands and a broader diagnostic catalogue remain proposals. Agent-specific integration conventions must build on shared interfaces rather than create a separate privileged API.
 
 ## Consequences
 

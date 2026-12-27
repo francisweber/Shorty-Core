@@ -1504,3 +1504,220 @@ test("Inspector identities are project-specific, stable and omitted from product
     assert.equal(production.status, 0, production.stderr);
     assert.ok(!fs.existsSync(path.join(first, "dist/assets/pages/inspector")));
 });
+
+test("404 assignment is optional, uses the deployment root and suppresses SEO links", (context) => {
+    const root = createBuildProject(context);
+    const configPath = path.join(root, "shorty.config.json");
+    const config = JSON.parse(fs.readFileSync(configPath));
+    const output = path.join(root, "dist");
+    const read = file => fs.readFileSync(path.join(output, file), "utf8");
+    addPage(root, "missing", {
+        title: "Not & found", description: "Try again", noindex: false, sitemap: true,
+        seo: { image: { url: "assets/img/bg.svg", width: 1200, height: 630, alt: "Demo" } }
+    }, '<html><head>{{ shorty_seo() }}</head><body><a href="{{ assetBase }}">Home</a>' +
+        '<a href="#here">Local</a><a href="https://other.test/">External</a>' +
+        "{{ component('card', {heading: assetBase ~ 'assets/img/bg.svg'}, 'error-card') }}</body></html>");
+    const legacy = runBuild(root);
+    assert.equal(legacy.status, 0, legacy.stderr);
+    assert.match(read("missing.html"), /property="og:url"/);
+    assert.match(read("sitemap.xml"), /missing\.html/);
+    const home = read("home.html");
+    config.site = { url: "https://example.test/portfolio", notFoundPage: "missing" };
+    fs.writeFileSync(configPath, JSON.stringify(config));
+    const build = runBuild(root, ["build", "--component-css"]);
+    assert.equal(build.status, 0, build.stderr);
+    assert.equal(read("home.html"), home);
+    assert.equal(fs.existsSync(path.join(output, "missing.html")), false);
+    assert.deepEqual(read("sitemap.xml").match(/<loc>.*<\/loc>/g), ["<loc>https://example.test/portfolio/home.html</loc>"]);
+    const html = read("404.html");
+    assert.match(html, /<title>Not &amp; found<\/title>/);
+    assert.match(html, /name="description" content="Try again"/);
+    assert.match(html, /name="robots" content="noindex"/);
+    assert.doesNotMatch(html, /canonical|og:|<base\b|example\.test/);
+    assert.match(html, /href="\/portfolio\/">Home/);
+    assert.match(html, /href="#here"/);
+    assert.match(html, /href="https:\/\/other.test\/"/);
+    assert.match(html, /<article>\/portfolio\/assets\/img\/bg.svg/);
+    assert.match(html, /href="\/portfolio\/assets\/shorty\.css\?v=[a-f0-9]{16}"/);
+    assert.match(html, /href="\/portfolio\/assets\/styles\/site\.css\?v=[a-f0-9]{16}"/);
+    assert.match(html, /src="\/portfolio\/assets\/pages\/missing\.js"/);
+    assert.match(read("assets/component-card.css"), /components\/card\/assets\/card.svg/);
+    assert.match(read("assets/styles/site.css"), /\.\.\/img\/bg.svg/);
+});
+
+test("validate and build reject invalid error routes and retain published output", (context) => {
+    const root = createBuildProject(context);
+    const configPath = path.join(root, "shorty.config.json");
+    const config = JSON.parse(fs.readFileSync(configPath));
+    const output = path.join(root, "dist");
+    const data = path.join(root, "data/pages/error/page.json");
+    const template = path.join(root, "pages/error/error.tpl");
+    const configure = fields => fs.writeFileSync(configPath, JSON.stringify({
+        ...config, site: { ...config.site, notFoundPage: "error", ...fields }
+    }));
+    configure({});
+    addPage(root, "error", { title: "Missing" });
+    const good = runBuild(root);
+    assert.equal(good.status, 0, good.stderr);
+    const expected = snapshotFiles(output);
+    function reject(pattern, commands = ["validate", "build"]) {
+        for (const command of commands) {
+            const result = runBuild(root, [command]);
+            assert.equal(result.status, 1, result.stderr);
+            assert.match(result.stderr, pattern);
+            assert.deepEqual(snapshotFiles(output), expected);
+        }
+    }
+    configure({ notFoundPage: "404" });
+    reject(/notFoundPage/, ["validate"]);
+    reject(/Shorty-Konfigurationsvertrag/, ["build"]);
+    configure({ notFoundPage: "absent" });
+    reject(/site.notFoundPage.*absent/);
+    configure({ homePage: "error" });
+    reject(/notFoundPage.*homePage/);
+    configure({ homePage: "home" });
+    addPage(root, "index", {});
+    reject(/Ausgabekollision.*index.html/);
+    configure({});
+    addPage(root, "error", { publicPath: "/oops/" });
+    reject(/publicPath.*notFoundPage/);
+    fs.writeFileSync(data, '{"noindex":42}');
+    reject(/noindex/);
+    fs.unlinkSync(data);
+    reject(/Seitendaten.*fehlen/);
+    fs.writeFileSync(data, "{}");
+    fs.unlinkSync(template);
+    reject(/Seitentemplate fehlt/);
+    fs.writeFileSync(template, "{% invalid %}");
+    reject(/error/, ["build"]);
+});
+
+function jsonBuild(root, args = ["--format", "json"], status = 0) {
+    const result = runBuild(root, ["build", ...args]);
+    assert.equal(result.status, status, result.stderr + result.stdout);
+    const response = JSON.parse(result.stdout);
+    assert.equal(response.schemaVersion, 1);
+    assert.equal(response.command, "build");
+    assert.equal(response.ok, status === 0);
+    assert.ok(!result.stdout.includes(root));
+    assert.ok(!result.stdout.includes("SECRET"));
+    if (status === 0) {
+        assert.deepEqual(response.diagnostics, []);
+    } else {
+        assert.equal(response.data, null);
+        assert.equal(response.diagnostics[0].severity, "error");
+        assert.ok(response.diagnostics[0].message);
+    }
+    return response;
+}
+
+test("build text and JSON preserve every production byte and report only rendered components", context => {
+    const root = createBuildProject(context);
+    const output = path.join(root, "dist");
+    addNestedComponent(root, "badge", "<b>{{ data.heading }}</b>");
+    addNestedComponent(root, "unused", "Unused");
+    fs.appendFileSync(path.join(root, "components/card/card.tpl"),
+        "{{ component('badge', {heading:data.heading}, 'child') }}");
+    fs.appendFileSync(path.join(root, "pages/home/home.tpl"),
+        "{{ component('card', {heading:'SECRET'}, 'second') }}{% if page.showUnused|default(false) %}{{ component('unused', {heading:'hidden'}, 'hidden') }}{% endif %}");
+    const text = runBuild(root);
+    assert.equal(text.status, 0, text.stderr);
+    assert.equal(text.stdout, "Build erfolgreich: 1 Seite(n) nach dist geschrieben.\n");
+    const standard = snapshotFiles(output);
+    assert.equal(runBuild(root, ["build", "--format", "text"]).stdout, text.stdout);
+    const expected = {
+        output: "dist", deploymentPath: "/", pages: [
+            { pageId: "home", filename: "home.html", urlPath: "home.html", assetBase: "", components: ["badge", "card"] }
+        ]
+    };
+    assert.deepEqual(jsonBuild(root).data, expected);
+    assert.deepEqual(snapshotFiles(output), standard);
+    assert.deepEqual(jsonBuild(root).data, expected);
+    assert.deepEqual(snapshotFiles(output), standard);
+    const css = runBuild(root, ["build", "--component-css"]);
+    assert.equal(css.status, 0, css.stderr);
+    const exported = snapshotFiles(output);
+    assert.ok(exported.has("assets/component-badge.css"));
+    for (const args of [["--component-css", "--format", "json"], ["--format", "json", "--component-css"]]) {
+        assert.deepEqual(jsonBuild(root, args).data, expected);
+        assert.deepEqual(snapshotFiles(output), exported);
+    }
+});
+
+test("JSON reports resolved page routes including non-indexable pages and configured output", context => {
+    const root = createBuildProject(context);
+    const configPath = path.join(root, "shorty.config.json");
+    const config = JSON.parse(fs.readFileSync(configPath));
+    config.paths = { output: "public/site" };
+    config.site = { url: "https://example.test/portfolio", homePage: "home", notFoundPage: "error" };
+    addPage(root, "error", { title: "Not found" });
+    addPage(root, "detail", { title: "Detail", publicPath: "/references/one/", noindex: true });
+    addPage(root, "services", { title: "Services", publicPath: "/leistungen/", sitemap: false });
+    addPage(root, "regular", { title: "Regular" });
+    fs.writeFileSync(configPath, JSON.stringify(config));
+    const data = jsonBuild(root).data;
+    assert.deepEqual(data, {
+        output: "public/site", deploymentPath: "/portfolio/", pages: [
+            { pageId: "detail", filename: "references/one/index.html", urlPath: "references/one/", assetBase: "../../", components: [] },
+            { pageId: "error", filename: "404.html", urlPath: null, assetBase: "/portfolio/", components: [] },
+            { pageId: "home", filename: "index.html", urlPath: "./", assetBase: "", components: ["card"] },
+            { pageId: "regular", filename: "regular.html", urlPath: "regular.html", assetBase: "", components: [] },
+            { pageId: "services", filename: "leistungen/index.html", urlPath: "leistungen/", assetBase: "../", components: [] }
+        ]
+    });
+    for (const page of data.pages) assert.ok(fs.statSync(path.join(root, data.output, page.filename)).isFile());
+});
+
+test("JSON errors have no stale build data and preserve the previous production tree", context => {
+    const root = createBuildProject(context);
+    const config = JSON.parse(fs.readFileSync(path.join(root, "shorty.config.json")));
+    config.site.homePage = "home";
+    fs.writeFileSync(path.join(root, "shorty.config.json"), JSON.stringify(config));
+    assert.equal(jsonBuild(root).data.pages[0].filename, "index.html");
+    const output = path.join(root, "dist");
+    const previous = snapshotFiles(output);
+    const failure = (file, contents, code) => {
+        const target = path.join(root, file);
+        const before = fs.existsSync(target) ? fs.readFileSync(target) : null;
+        fs.writeFileSync(target, contents);
+        const { diagnostics } = jsonBuild(root, ["--format", "json"], 1);
+        assert.equal(diagnostics[0].code, code, JSON.stringify(diagnostics));
+        assert.deepEqual(snapshotFiles(output), previous);
+        if (before) fs.writeFileSync(target, before);
+        else fs.unlinkSync(target);
+        return diagnostics[0];
+    };
+    const invalidSite = site => JSON.stringify({ ...config, site: { ...config.site, ...site } });
+    failure("shorty.config.json", invalidSite({ url: "https://SECRET@example.com/" }), "SHORTY_PROJECT_SITE_URL_INVALID");
+    const schema = failure("shorty.config.json", invalidSite({ homePage: 42 }), "SHORTY_PROJECT_CONFIG_INVALID");
+    assert.equal(schema.pointer, "/site/homePage");
+    failure("shorty.config.json", invalidSite({ homePage: "missing" }), "SHORTY_PAGE_ASSIGNMENT_INVALID");
+    failure("components/card/card.json", "{}", "SHORTY_COMPONENT_INVALID");
+    const instance = failure("data/pages/home/components/intro.json", "{}", "SHORTY_COMPONENT_SCHEMA_INVALID");
+    assert.equal(instance.componentId, "card");
+    assert.equal(instance.pageId, "home");
+    assert.equal(instance.instanceId, "intro");
+    assert.equal(instance.file, "data/pages/home/components/intro.json");
+    assert.match(instance.message, /heading/);
+    assert.equal(instance.pointer, "");
+    const twig = failure("pages/home/home.tpl", "{% invalid SECRET %}", "SHORTY_RENDER_FAILED");
+    assert.equal(twig.line, 1);
+    const sass = failure("components/card/card.scss", '@error "SECRET";', "SHORTY_SASS_FAILED");
+    assert.equal(sass.file, "components/card/card.scss");
+    failure("assets/styles/site.css", "body {}", "SHORTY_ASSET_CONFLICT");
+    addPage(root, "index", {});
+    assert.equal(jsonBuild(root, ["--format", "json"], 1).diagnostics[0].code, "SHORTY_PAGE_OUTPUT_COLLISION");
+    assert.deepEqual(snapshotFiles(output), previous);
+});
+
+test("build rejects duplicate, conflicting and unsupported options before writing", context => {
+    const root = createBuildProject(context);
+    for (const extra of [["--format", "text"], ["--format", "json"], ["--format"],
+        ["--component-css", "--component-css"], ["--other"], ["--help"]]) {
+        assert.equal(jsonBuild(root, ["--format", "json", ...extra], 2).diagnostics[0].code, "SHORTY_BUILD_USAGE");
+    }
+    for (const args of [["--format"], ["--format", "yaml"], ["--format", "text", "--format", "text"]]) {
+        assert.equal(runBuild(root, ["build", ...args]).status, 2);
+    }
+    assert.ok(!fs.existsSync(path.join(root, "dist")));
+});

@@ -27,7 +27,14 @@ function createResolver({ projectRoot, dataRoot, pageId, components }) {
         const check = validators.get(componentId);
         if (!check(data)) {
             const details = check.errors.map(({ instancePath, message }) => `${instancePath || "/"}: ${message}`).join("; ");
-            throw new Error(`Daten für '${componentId}/${context}' sind ungültig${location ? ` (${location})` : ""}: ${details}`);
+            const error = new Error(`Daten für '${componentId}/${context}' sind ungültig${location ? ` (${location})` : ""}: ${details}`);
+            const { instancePath, message } = check.errors[0];
+            error.validation = { componentId, pointer: instancePath, message };
+            if (location) {
+                error.validation.instanceId = context;
+                error.validation.file = path.relative(projectRoot, location).split(path.sep).join("/");
+            }
+            throw error;
         }
         return data;
     }
@@ -83,6 +90,6 @@ input.on("line", (line) => {
             process.stdout.write(JSON.stringify({ data: resolve(request) }) + "\n");
         }
     } catch (error) {
-        process.stdout.write(JSON.stringify({ error: error.message }) + "\n");
+        process.stdout.write(JSON.stringify({ error: error.message, validation: error.validation }) + "\n");
     }
 });

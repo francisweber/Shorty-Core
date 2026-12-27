@@ -285,6 +285,24 @@ The raster must actually govern its intended content, not merely appear in an un
 
 Where design guidance is missing, prefer the project's existing design patterns, grid and layout mechanisms. In the project acceptance notes, clearly identify any significant design decisions made during implementation to fill those gaps.
 
+### Optional project utilities
+
+When a project needs recurring presentation choices across sections, add only the required classes in `assets/styles/_utilities.scss` and load that partial from the existing project foundation (normally `assets/styles/base.scss`). Static templates and CMS output can use the same classes. Ship no utility library or extra CSS by default. Under [ADR-0018](docs/decisions/ADR-0018-shared-layout-foundation.md), the Grid Foundation owns placement and gutters. Keep project utilities separate from its class generator and configuration.
+
+- **Section spacing.** Omit the utility class by default to preserve the approved design. Use `space-after-none`, `space-after-small`, `space-after-medium` or `space-after-large` on the preceding section to control only the space after it. Reuse project tokens and put responsive values inside each class. Use semantic names without measurements or breakpoint suffixes. No editor-supplied pixel values or negative margins.
+- Give each interval one owner. Account for adjacent margins and Grid or Flexbox gaps before offering an override. A zero margin cannot cancel a parent gap. Ensure omitted, empty or hidden sections leave no unintended gaps, including after the last visible section. Keep component padding internal.
+- **Backgrounds.** Select only needed roles from `bg-primary`, `bg-secondary`, `bg-accent`, `bg-muted`, `bg-light` and `bg-dark`. Reuse existing colour tokens. Verify contrast for foregrounds, links, buttons, icons, borders and interaction states on each supported background.
+
+Keep structural and component-specific design in component variants. Do not routinely add layout fields to content contracts. No CMS-specific Core stylesheets, automatic utility generation or central utility configuration. Introduce other categories only for a demonstrated project need.
+
+### Website 404 page
+
+Provide a working, responsive 404 page for every complete website. Component-only projects and technical prototypes are exempt. Follow the supplied design. Where none exists, reuse project layouts, components, typography, colours and spacing. Avoid unnecessary components and unrequested decoration. Explain the missing page in plain language and offer a working link home. Never expose technical errors to visitors.
+
+The frontend owns the design. The production web server or CMS must serve it for unknown page URLs with HTTP 404, preserving the requested URL without a redirect home. Keep the error page out of regular navigation and the XML sitemap and mark the directly accessible page `noindex`. Test unknown URLs at different depths, including deeply nested paths under a deployment subdirectory. Verify internal links, assets and the actual HTTP status. A direct visit to the error document does not test the fallback.
+
+New projects include a minimal [website 404 page](docs/04-data-and-rendering.md#website-404-page). Check the response status, home link and resources on a deep unknown URL at the actual deployment path.
+
 ### Component page is a deliverable
 
 Before declaring a project component library complete, provide valid representative example data for every registered component using `data/pages/components/components/<id>.json` and, where needed, `layouts/components/<id>.tpl`. Reuse real templates/helper calls; do not maintain alternative showcase implementations. Cover actual structural/state variants without duplicating examples solely for different content. Render project color tokens and typography roles through the existing showcase facilities, including any documented missing fonts/media.
@@ -308,3 +326,22 @@ Interpret clear UI semantics as native HTML with CSS and local JavaScript only w
 Compare full and reduced examples in narrow and wide containers on the component page and in representative page layouts. Check reading width, image sizing, empty space, heading hierarchy, accessible names and keyboard operation where applicable.
 
 Run relevant validation/build/tests; compare source evidence and rendered output; check overflow, clipping and actual image delivery. Components own layout-based sizes, alt text, crop and loading; use the existing optional Core image pipeline, not a parallel encoder. Preserve sources and pin versions for reproducible outputs. Establish the foundation and usable component page before claiming complete page delivery; report deliberate exceptions. Never equate unresolved placeholders with a production-ready integration.
+
+### Performance and quality acceptance
+
+Performance checks are required for website delivery. These Lighthouse scores are guidance. No individual score automatically blocks publication.
+
+| Category | Mobile | Desktop |
+| --- | ---: | ---: |
+| Performance | 90 | 95 |
+| Accessibility | 95 | 95 |
+| Best Practices | 95 | 95 |
+| SEO | 95 | 95 |
+
+1. Run Lighthouse against the locally served **production build** and any protected customer preview or staging site. Inspector and Live Reload runs cannot establish production performance. Match production performance, cache and security conditions wherever possible. Keep access and indexing protections in place and record intentional SEO differences.
+2. Once the site is approved and public, check mobile and desktop with PageSpeed Insights. For a CMS integration, also compare against the accepted Shorty frontend under equivalent conditions.
+3. At each applicable stage, select representative page types. Run each type three times per device class and report the median per category. Record tool version, environment, network and cache state. Compare before and after changes when a baseline exists. Investigate drops of more than five Performance points under comparable conditions. Document deviations, limitations and justified exceptions in the project acceptance notes.
+
+For each measured page, record compressed bytes actually transferred and HTTP request counts for HTML, CSS, JavaScript, fonts, images, other resources and the total. State units, compression and cache conditions. Separate the initial load from additional transfers triggered by scrolling or interaction. No fixed size budgets apply.
+
+Inspect responsive image formats and delivery, lazy loading and priority of key images, unused or duplicate assets, CSS and JavaScript output, font loading, layout shifts and browser errors. Verify compression, caching, [stylesheet versioning](docs/04-data-and-rendering.md#initial-implemented-build-convention) and cache invalidation after an update. Check real browser behaviour, semantic HTML, keyboard operation, visible focus, contrast and accessible labels alongside the [functional checks](#functional-and-production-acceptance). Automated scores cannot replace these checks.

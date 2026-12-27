@@ -371,13 +371,21 @@ test("Docker runtime integration: init, validate, build, error safety, serve, re
     assert.equal(fs.existsSync(path.join(project, "components/badge")), false);
     const configPath = path.join(project, "shorty.config.json");
     const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-    assert.deepEqual(config.site, { url: "" });
+    assert.deepEqual(config.site, { url: "", homePage: "home", notFoundPage: "not-found" });
     config.site.url = "https://example.test/";
-    config.site.homePage = "home";
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
     assertShortySucceeded(runShorty(project, ["validate"], integrationEnv), ["validate"]);
     const built = runShorty(project, ["build"], integrationEnv);
     assertShortySucceeded(built, ["build"]);
+    const jsonArgs = ["build", "--format", "json", "--component-css"];
+    const reported = runShorty(project, jsonArgs, integrationEnv);
+    assertShortySucceeded(reported, jsonArgs);
+    const result = JSON.parse(reported.stdout);
+    assert.equal(result.ok, true);
+    assert.equal(result.data.output, "dist");
+    assert.equal(result.data.deploymentPath, "/");
+    assert.deepEqual(result.data.pages.map(({ pageId, filename, urlPath }) => [pageId, filename, urlPath]),
+        [["home", "index.html", "./"], ["not-found", "404.html", null]]);
     assert.equal(fs.existsSync(path.join(project, "dist/components.html")), false);
     assert.equal(fs.existsSync(path.join(project, "dist/assets/preview")), false);
     assert.equal(fs.existsSync(path.join(project, "dist/assets/pages/inspector/grid-diagnostics.js")), false);
@@ -387,11 +395,20 @@ test("Docker runtime integration: init, validate, build, error safety, serve, re
     assert.match(fs.readFileSync(path.join(project, "dist", "sitemap.xml"), "utf8"), /<loc>https:\/\/example\.test\/<\/loc>/);
     assert.equal(fs.statSync(htmlPath).isFile(), true);
 
+    const errorPage = fs.readFileSync(path.join(project, "dist/404.html"), "utf8");
+    assert.match(errorPage, /Seite nicht gefunden/);
+    assert.match(errorPage, /name="robots" content="noindex"/);
     const originalHtml = fs.readFileSync(htmlPath);
     const page = path.join(project, "pages", "home", "home.tpl");
     const validTemplate = fs.readFileSync(page, "utf8");
     fs.writeFileSync(page, "{% invalid twig syntax %}");
     assert.equal(runShorty(project, ["build"], integrationEnv).status, 1, "Fehlerhafte Twig-Datei muss mit Exitcode 1 fehlschlagen");
+    const rejected = runShorty(project, jsonArgs, integrationEnv);
+    assert.equal(rejected.status, 1);
+    const failed = JSON.parse(rejected.stdout);
+    assert.equal(failed.ok, false);
+    assert.equal(failed.data, null);
+    assert.equal(failed.diagnostics[0].code, "SHORTY_RENDER_FAILED");
     assert.deepEqual(fs.readFileSync(htmlPath), originalHtml, "Fehlgeschlagener Build darf letzte Ausgabe erhalten");
     fs.writeFileSync(page, validTemplate);
 
@@ -414,6 +431,9 @@ test("Docker runtime integration: init, validate, build, error safety, serve, re
     try {
         const served = await waitFor(() => get(`http://127.0.0.1:${port}/`), (result) => result.status === 200);
         assert.match(served.body, /__shorty\/events/);
+        const missing = await get(`http://127.0.0.1:${port}/deep/missing/`);
+        assert.equal(missing.status, 404);
+        assert.match(missing.body, /Seite nicht gefunden/);
         const showcase = await get(`http://127.0.0.1:${port}/components.html`);
         assert.equal(showcase.status, 200);
         assert.match(showcase.body, /Starter Card/);

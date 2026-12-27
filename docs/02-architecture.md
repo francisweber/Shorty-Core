@@ -48,7 +48,7 @@ Shorty Core owns the complete configuration lifecycle: locating the project root
 
 Core creates one normalized project context and passes it to all participating modules. No module may independently read the configuration, apply defaults, or resolve project paths. This keeps path semantics consistent across the CLI, component registry, data loader, renderer, and build pipeline.
 
-The configuration describes project identity, the absolute HTTP(S) base URL in `site.url`, an optional home page and the directory layout. The base URL is required for validation and builds; initialization leaves it empty as an explicit placeholder, and Shorty never guesses a domain. Dependency manifests, tool versions, content, and component contracts remain in their respective files and systems.
+The configuration describes project identity, the absolute HTTP(S) base URL in `site.url`, optional home and error page assignments and the directory layout. The base URL is required for validation and builds; initialization leaves it empty as an explicit placeholder, and Shorty never guesses a domain. Dependency manifests, tool versions, content, and component contracts remain in their respective files and systems.
 
 The build resolves each page once for file output, relative asset URLs, sitemap entries and optional SEO metadata. Page IDs and source paths stay stable. The [rendering contract](04-data-and-rendering.md#initial-implemented-build-convention) covers shared data, nested routes and component stylesheet export. Both CSS outputs reuse the same compiled fragments and build transaction.
 
@@ -190,7 +190,7 @@ shorty init [project-directory]
 
 Square brackets in documentation indicate an optional argument; they are not typed in the actual command.
 
-Initialization creates the project configuration and source structure, installs Shorty as a local dependency from the selected public Git commit, and writes a neutral, working scaffold with one minimal example page and the editable SCSS Grid Foundation. It does not generate a styleguide, prebuilt UI components, or a Starter Kit.
+Initialization creates the project configuration and source structure, installs Shorty as a local dependency from the selected public Git commit, and writes a neutral, working scaffold with a minimal home page, a 404 page and the editable SCSS Grid Foundation. It does not generate a styleguide, prebuilt UI components, or a Starter Kit.
 
 The resulting project:
 
@@ -201,7 +201,7 @@ The resulting project:
 - Does not require the Shorty platform repository at runtime.
 - Does not automatically receive changes when the Shorty platform evolves.
 
-The 2.0 scaffold is a neutral working project with one minimal example page. A separately installable Starter Kit is outside the Core initializer.
+Both initialization paths use the same site defaults and page files. Existing projects keep their routing until explicitly configured. A separately installable Starter Kit is outside the Core initializer.
 
 ## 2.13 Starter-Kit integration
 

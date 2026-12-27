@@ -18,6 +18,8 @@ function readGridFoundationFiles() {
     ]));
 }
 
+const STARTER_SITE = Object.freeze({ url: "", homePage: "home", notFoundPage: "not-found" });
+
 const STARTER_FILES = {
     "AGENTS.md": `# Shorty project — entry point
 
@@ -52,7 +54,20 @@ Do not substitute a local development repository or silently upgrade Shorty.
         title: "Meine Website",
         description: "Dies ist die minimale Startseite deines Shorty-Projekts.",
     }, null, 2) + "\n",
+    "pages/not-found/not-found.tpl": `{% extends 'layouts/base.tpl' %}
+
+{% block content %}
+<h1>{{ page.title }}</h1>
+<p>{{ page.description }}</p>
+<a href="{{ assetBase }}">{{ page.homeLabel }}</a>
+{% endblock %}
+`,
+    "data/pages/not-found/page.json": JSON.stringify({
+        title: "Seite nicht gefunden",
+        description: "Die angeforderte Seite existiert nicht oder wurde verschoben.",
+        homeLabel: "Zurück zur Startseite",
+    }, null, 2) + "\n",
     ...readGridFoundationFiles()
 };
 
-module.exports = { GRID_FOUNDATION_FILES, readGridFoundationFiles, STARTER_FILES };
+module.exports = { GRID_FOUNDATION_FILES, readGridFoundationFiles, STARTER_SITE, STARTER_FILES };

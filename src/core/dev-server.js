@@ -33,7 +33,7 @@ function injectLiveReload(html) {
         : `${html}\n${snippet}`;
 }
 
-function resolveRequestPath(requestPath, outputRoot, homePage) {
+function resolveRequestPath(requestPath, outputRoot, { homePage, notFoundPage } = {}) {
     let decoded;
     try {
         decoded = decodeURIComponent(requestPath);
@@ -49,7 +49,7 @@ function resolveRequestPath(requestPath, outputRoot, homePage) {
         if (fs.existsSync(homePath)) return homePath;
         const firstPage = fs.existsSync(outputRoot)
             ? fs.readdirSync(outputRoot)
-                .filter((filename) => filename.endsWith(".html"))
+                .filter((filename) => filename.endsWith(".html") && (!notFoundPage || filename !== "404.html"))
                 .sort((a, b) => a.localeCompare(b))[0]
             : null;
         return firstPage ? path.join(outputRoot, firstPage) : homePath;
@@ -63,6 +63,14 @@ function resolveRequestPath(requestPath, outputRoot, homePage) {
         return path.join(candidate, "index.html");
     }
     return path.extname(candidate) ? candidate : `${candidate}.html`;
+}
+
+function isPageRequest(request, filePath, outputRoot) {
+    if (!filePath || !isInside(outputRoot, filePath) || path.extname(filePath).toLowerCase() !== ".html") return false;
+    const relative = path.relative(outputRoot, filePath).split(path.sep).join("/");
+    if (/^(assets|__shorty|components)(\/|\.html$)/.test(relative)) return false;
+    const destination = request.headers["sec-fetch-dest"];
+    return !destination || ["document", "iframe", "frame", "empty"].includes(destination);
 }
 
 function watchTree(root, onChange, watchers, watchedDirectories) {
@@ -151,7 +159,8 @@ function startDevelopmentServer(project, options = {}) {
             return;
         }
 
-        const filePath = resolveRequestPath(requestUrl.pathname, outputRoot, project.config.site.homePage);
+        let filePath = resolveRequestPath(requestUrl.pathname, outputRoot, project.config.site);
+        let status = 200;
         if (!filePath || !isInside(outputRoot, filePath) || !fs.statSync(filePath, { throwIfNoEntry: false })?.isFile()) {
             if (/^(?:\/[a-z0-9][a-z0-9-]*)+$/.test(requestUrl.pathname)) {
                 const directoryUrl = `${requestUrl.pathname}/`;
@@ -162,13 +171,19 @@ function startDevelopmentServer(project, options = {}) {
                     return;
                 }
             }
-            response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-            response.end("Not found\n");
-            return;
+            const fallback = path.join(outputRoot, "404.html");
+            if (!project.config.site.notFoundPage || !isPageRequest(request, filePath, outputRoot)
+                || !fs.statSync(fallback, { throwIfNoEntry: false })?.isFile()) {
+                response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+                response.end("Not found\n");
+                return;
+            }
+            status = 404;
+            filePath = fallback;
         }
 
         const extension = path.extname(filePath).toLowerCase();
-        response.writeHead(200, {
+        response.writeHead(status, {
             "Content-Type": MIME_TYPES[extension] || "application/octet-stream",
             "Cache-Control": "no-cache",
             ...(extension === ".html" ? { "X-Robots-Tag": "noindex" } : {}),

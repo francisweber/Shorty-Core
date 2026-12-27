@@ -39,7 +39,7 @@ test("init creates a project configuration and all standard directories", (conte
 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Shorty-Projekt "My New Project" wurde initialisiert/);
-    assert.match(result.stdout, /Scaffold-Dateien \(Basislayout, minimale Beispielseite, Seitendaten und gemeinsame SCSS-Grid-Foundation\)/);
+    assert.match(result.stdout, /Scaffold-Dateien \(Basislayout, Startseite, 404-Seite, Seitendaten und gemeinsame SCSS-Grid-Foundation\)/);
     assert.doesNotMatch(result.stdout, /Styleguide|Button|Formular|Komponenten/);
 
     const config = JSON.parse(
@@ -49,7 +49,7 @@ test("init creates a project configuration and all standard directories", (conte
     assert.deepEqual(config, {
         configVersion: 1,
         project: { name: "My New Project" },
-        site: { url: "" }
+        site: { url: "", homePage: "home", notFoundPage: "not-found" }
     });
 
     assert.equal(fs.existsSync(path.join(target, "shorty.lock.json")), false);
@@ -89,6 +89,29 @@ test("init creates a project configuration and all standard directories", (conte
 
     const firstBuild = runCommand(target, "build");
     assert.equal(firstBuild.status, 0, firstBuild.stderr);
+    const read = (file) => fs.readFileSync(path.join(target, file), "utf8");
+    assert.equal(read("pages/not-found/not-found.tpl"), `{% extends 'layouts/base.tpl' %}
+
+{% block content %}
+<h1>{{ page.title }}</h1>
+<p>{{ page.description }}</p>
+<a href="{{ assetBase }}">{{ page.homeLabel }}</a>
+{% endblock %}
+`);
+    assert.equal(read("data/pages/not-found/page.json"), JSON.stringify({
+        title: "Seite nicht gefunden",
+        description: "Die angeforderte Seite existiert nicht oder wurde verschoben.",
+        homeLabel: "Zurück zur Startseite",
+    }, null, 2) + "\n");
+    assert.deepEqual(fs.readdirSync(path.join(target, "dist")).filter(f => f.endsWith(".html")).sort(),
+        ["404.html", "index.html"]);
+    assert.match(read("dist/index.html"), /Meine Website/);
+    const errorPage = read("dist/404.html");
+    assert.match(errorPage, /<title>Seite nicht gefunden<\/title>/);
+    assert.match(errorPage, /<h1>Seite nicht gefunden<\/h1>/);
+    assert.match(errorPage, /href="\/">Zurück zur Startseite/);
+    assert.match(errorPage, /name="robots" content="noindex"/);
+    assert.deepEqual(read("dist/sitemap.xml").match(/<loc>.*<\/loc>/g), ["<loc>https://example.test/</loc>"]);
     const cssPath = path.join(target, "dist", "assets", "styles", "base.css");
     const firstCss = fs.readFileSync(cssPath, "utf8");
     assert.match(firstCss, /repeat\(12,\s*minmax\(0,\s*1fr\)\)/);
@@ -209,4 +232,17 @@ test("init rolls back files created before a Grid Foundation write failure", (co
     assert.deepEqual(fs.readdirSync(target).sort(), ["assets", "project-note.txt"]);
     assert.deepEqual(fs.readdirSync(assets), ["styles"]);
     assert.deepEqual(fs.readdirSync(styles), []);
+});
+
+test("init checks the error page before writing scaffold files", context => {
+    const target = fs.mkdtempSync(path.join(os.tmpdir(), "shorty-404-conflict-"));
+    context.after(() => fs.rmSync(target, { recursive: true, force: true }));
+    const data = path.join(target, "data/pages/not-found/page.json");
+    fs.mkdirSync(path.dirname(data), { recursive: true });
+    fs.writeFileSync(data, "existing");
+    const result = runInit(target);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /not-found/);
+    assert.equal(fs.readFileSync(data, "utf8"), "existing");
+    assert.deepEqual(fs.readdirSync(target), ["data"]);
 });

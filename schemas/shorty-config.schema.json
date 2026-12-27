@@ -33,6 +33,11 @@
           ],
           "description": "Absolute HTTP(S) base URL used to create sitemap locations. Empty string is only the initializer placeholder and must be replaced before project commands."
         },
+        "notFoundPage": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "description": "Optional existing page ID for 404.html, excluded from indexing and the sitemap."
+        },
         "homePage": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",

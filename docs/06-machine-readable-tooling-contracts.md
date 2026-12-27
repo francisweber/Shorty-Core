@@ -1,23 +1,23 @@
 # 6. Machine-readable component and CLI contracts
 
-**Status:** Mixed: implemented component/data contracts; proposed CLI/tooling extensions
+**Status:** Component metadata v1 and build result v1 implemented. Other JSON commands are proposals.\
 **Scope:** Shorty 2.0 v1\
 **Purpose:** Define the minimum stable interfaces used by Shorty itself, developers, and external tools/AI agents.
 
 This document turns the architectural requirements in [ADR-0013](decisions/ADR-0013-external-ai-agent-compatibility.md) into a concrete starting contract. It deliberately separates decisions that can be made now from details that still need implementation validation.
 
-Metadata v1 and embedded schemas are binding implemented interfaces; semantic guidance lives centrally in [the component system](03-component-system.md#317-shared-component-conventions-and-architectural-ownership) and adds no schema fields. Proposed JSON CLI envelopes and future capabilities below are not claims of implementation.
+Metadata v1 and embedded schemas are binding implemented interfaces. Semantic guidance lives centrally in [the component system](03-component-system.md#317-shared-component-conventions-and-architectural-ownership) and adds no schema fields. Only `build` implements the JSON CLI envelope described below.
 
 ## 6.1 Contract principles
 
 1. A component has one authoritative, machine-readable metadata file.
 2. JSON Schema is the authoritative definition of valid component-instance data.
 3. Component identity is derived from its project path, not duplicated in metadata.
-4. Developers and external tools share the same documented commands. The CLI currently produces human-readable text.
-5. Machine-readable results and stable diagnostic codes are future interface goals.
-6. Independent validation of proposed instances without rendering is a future capability.
-7. Text is the default. Explicit JSON output is not implemented.
-8. Metadata v1 is versioned. Future CLI contracts should be versioned separately.
+4. The CLI exposes the same operations to humans and external tools.
+5. The production build provides structured output and documented diagnostic codes.
+6. Standalone validation of arbitrary component instances remains a goal. The build validates the instances it renders.
+7. Human-readable output remains the default. Machine-readable output is explicitly requested.
+8. A contract change must be deliberate and versioned. Unknown major contract versions must not be silently interpreted as the current version.
 
 ## 6.2 Component identity and files
 
@@ -137,69 +137,111 @@ AJV validation remains independent of Twig, but selecting the actual instances r
 
 ## 6.6 CLI output modes
 
-Sections 6.6–6.9 describe proposals. For implemented component exit codes see section 6.13.
+Text remains the default. The host launcher and container CLI support the following production builds:
 
-Human-readable output is the default. Commands that support machine-readable output accept:
-
-```bash
-shorty <command> --format json
+```sh
+shorty build
+shorty build --format text
+shorty build --format json
+shorty build --component-css
+shorty build --component-css --format json
+shorty build --format json --component-css
 ```
 
-The `--format` option is a global output-format option. The initial supported values are:
+Each option may appear once, in either order. `--format` takes one separate value, `text` or `json`. Unknown, incomplete, duplicate or conflicting options fail with exit code 2. If the arguments explicitly contain `--format json`, even usage errors use JSON. Other commands retain their existing interfaces.
 
-- `text`: readable terminal output; default.
-- `json`: one JSON document written to standard output.
-
-When JSON mode is selected:
-
-- Standard output contains only the JSON result document; no banners, progress messages, prompts, or decorative formatting.
-- Progress and non-result logging go to standard error.
-- Commands must not prompt interactively. Missing required input is reported as a usage diagnostic.
-- The process exit code remains meaningful and agrees with the top-level `ok` result.
+JSON mode is non-interactive. Standard output contains a single JSON document. Technical logs and compiler warnings go to standard error. The host waits for Docker to finish and rejects incomplete or inconsistent results.
 
 ## 6.7 JSON result envelope
 
-Every command that supports JSON output uses the same top-level envelope:
+The build reports its results only after the output transaction succeeds. This example uses `https://example.test/portfolio/` as the deployment base.
 
 ```json
 {
   "schemaVersion": 1,
   "ok": true,
-  "command": "component:list",
-  "data": {},
+  "command": "build",
+  "data": {
+    "output": "public/site",
+    "deploymentPath": "/portfolio/",
+    "pages": [
+      { "pageId": "about", "filename": "about.html", "urlPath": "about.html", "assetBase": "", "components": [] },
+      { "pageId": "detail", "filename": "references/example/index.html", "urlPath": "references/example/", "assetBase": "../../", "components": ["button", "icon"] },
+      { "pageId": "home", "filename": "index.html", "urlPath": "./", "assetBase": "", "components": ["button", "hero", "icon"] },
+      { "pageId": "not-found", "filename": "404.html", "urlPath": null, "assetBase": "/portfolio/", "components": [] }
+    ]
+  },
   "diagnostics": []
 }
 ```
 
-Properties:
+All fields shown are required. Paths use forward slashes.
 
-| Property | Type | Meaning |
+| Field | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | integer | Version of the CLI result envelope; initially `1` |
-| `ok` | boolean | Whether the requested operation completed successfully |
-| `command` | string | Canonical command name |
-| `data` | object or array or null | Command-specific successful result |
-| `diagnostics` | array | Structured warnings, errors, and informational messages |
+| `schemaVersion` | integer | CLI result version `1`, independent of the metadata version |
+| `ok` | boolean | True exactly when the command exits successfully |
+| `command` | string | `build` |
+| `data` | object or null | Build data on success, always `null` on failure |
+| `diagnostics` | array | Structured diagnostics, empty on success |
+| `data.output` | string | Configured output directory relative to the project root |
+| `data.deploymentPath` | string | Path from `site.url` with leading and trailing slashes, e.g. `/` or `/portfolio/` |
+| `data.pages` | array of objects | Production pages in Core page-ID order, including `noindex` and sitemap exclusions. No development showcase or Inspector entries. |
+| `pageId` | string | Internal page ID, independent of the output name |
+| `filename` | string | HTML file relative to `data.output` |
+| `urlPath` | string or null | URL reference relative to `deploymentPath`. `./` selects the home URL. Only the assigned 404 page has `null`. |
+| `assetBase` | string | Prefix used during rendering, including the empty string at the root, `../` segments for nested output and the deployment path on the error page |
+| `components` | array of strings | Unique component type IDs in Core render-result order (sorted by ID). Includes rendered nested, file-backed and direct instances. Empty when none rendered. |
 
-A command may return partial `data` when it can safely do so, but `ok` is false if the requested operation failed or validation errors prevent its intended result. The presence of warnings alone does not make `ok` false.
+The result reuses the [resolved routes and rendered components](04-data-and-rendering.md#initial-implemented-build-convention). It contains no instance content or dependency tree. An ID in `components` does not imply a separate CSS file in the default build. Changing the output format adds no production files or markup and leaves CSS versions and asset references unchanged.
+
+For example, run `npm exec -- shorty build --format json > build-result.json` from the project root. Keep the report outside the production directory. Check the command status and inspect the result with Python:
+
+```python
+import json
+from pathlib import Path
+from urllib.parse import urljoin
+
+result = json.loads(Path("build-result.json").read_text(encoding="utf-8"))
+if result["schemaVersion"] != 1 or result["command"] != "build" or not result["ok"]:
+    raise SystemExit(result["diagnostics"])
+data = result["data"]
+pages = {page["pageId"]: page for page in data["pages"]}
+for page_id, page in pages.items():
+    file = Path(data["output"]) / page["filename"]
+    route = page["urlPath"]
+    url = None if route is None else urljoin(data["deploymentPath"], route)
+    print(page_id, file, url, page["components"])
+```
+
+A failed build never reports files from an earlier successful build. The existing output transaction still protects the previous production tree.
+
+```json
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "build",
+  "data": null,
+  "diagnostics": [
+    { "severity": "error", "code": "SHORTY_PAGE_ASSIGNMENT_INVALID", "message": "site.homePage verweist auf eine unbekannte Seite: 'missing'." }
+  ]
+}
+```
 
 ## 6.8 Diagnostic contract
 
-Each diagnostic uses this shape:
+Build failures include at least one error diagnostic. This example shows a schema error for a file-backed component instance. The build supplies optional context only where available.
 
 ```json
 {
   "severity": "error",
   "code": "SHORTY_COMPONENT_SCHEMA_INVALID",
-  "message": "Component instance data does not match its schema.",
+  "message": "must be string",
   "file": "data/pages/home/components/feature-grid-home.json",
-  "line": null,
-  "column": null,
   "pointer": "/items/0/title",
   "componentId": "feature-grid",
   "instanceId": "feature-grid-home",
-  "pageId": "home",
-  "language": "en"
+  "pageId": "home"
 }
 ```
 
@@ -209,22 +251,32 @@ Required properties are `severity`, `code`, and `message`. Other properties are 
 - `code`: stable, documented machine-readable identifier. Consumers must not parse the human-readable message to determine error type.
 - `message`: concise human-readable explanation.
 - `file`: project-relative path where applicable.
-- `line` and `column`: source position where available.
+- `line` and `column`: one-based integer positions where available. Other diagnostic fields are strings.
 - `pointer`: JSON Pointer to the invalid value where applicable.
 - `componentId`, `instanceId`, `pageId`, and `language`: contextual identifiers where applicable.
 
-Diagnostic codes are stable API. Wording in `message` may improve over time without changing the code's meaning.
+Use `code` for automation. Diagnostic wording may change. In addition to existing `SHORTY_PROJECT_*` configuration and lock errors, build v1 reports:
+
+- `SHORTY_BUILD_USAGE`, `SHORTY_HOST_TOOLCHAIN`, `SHORTY_DOCKER_UNAVAILABLE` and `SHORTY_RUNTIME_ERROR` for invocation or runtime failures.
+- `SHORTY_PAGE_ASSIGNMENT_INVALID`, `SHORTY_PAGE_OUTPUT_COLLISION` and `SHORTY_PAGE_DATA_INVALID` for page errors.
+- `SHORTY_COMPONENT_INVALID` and `SHORTY_COMPONENT_SCHEMA_INVALID` for component definitions and instance validation.
+- `SHORTY_RENDER_FAILED`, `SHORTY_SASS_FAILED` and `SHORTY_ASSET_CONFLICT` for rendering, compilation and asset failures.
+- `SHORTY_BUILD_FAILED` for other build failures.
+
+The error document contains no partial output list. Configuration values, compiler source excerpts and stack traces are not part of this interface.
 
 ## 6.9 Exit codes
 
-The proposed general exit-code convention is:
+The build uses these exit codes in text and JSON modes:
 
 | Exit code | Meaning |
 |---|---|
 | `0` | Command completed successfully; no errors |
 | `1` | Operation failed, including validation or build errors |
 | `2` | Invalid command usage or arguments |
-| `3` | Required project schema is missing |
+| `3` | Project or legacy lock schema unavailable, or required Twig runtime dependency missing |
+
+The host preserves nonzero Docker and process exit codes, including 127 for a missing executable and 130/143 for forwarded interrupts. In JSON mode a handled failure always has `ok: false`. A missing runtime image requires an explicit `shorty image build`. A process killed before it can respond cannot guarantee a document.
 
 Warnings and informational diagnostics do not by themselves cause a non-zero exit code. A command that cannot complete because of an error must return a non-zero code.
 
@@ -238,7 +290,7 @@ The following commands define the intended public interface. The implementation 
 | `shorty component:validate <id>` | Validate one component's metadata, files, and contract | Text output implemented; JSON output planned |
 | `shorty validate` | Check configuration, page metadata, output routes, shared data and component definitions | Text output. Rendered instances and opt-in SEO are checked during the build. |
 | `shorty init [directory]` | Create the neutral project scaffold and pin Shorty from the public Git repository to a full commit | Text output implemented; JSON output planned |
-| `shorty build [--component-css]` | Generate pages, assets and sitemap | Validates rendered instances and optional SEO metadata. The flag also exports [individual component stylesheets](04-data-and-rendering.md#individual-component-css). Text output only. |
+| `shorty build [--component-css] [--format text\|json]` | Generate static HTML pages, assets, and sitemap | Twig HTML, page/component instance schema validation, component/global SCSS, copied project assets, component ES modules, and XML sitemap implemented. `--component-css` emits [individual component stylesheets](04-data-and-rendering.md#individual-component-css). Build JSON v1 is implemented (sections 6.6–6.9). |
 | `shorty serve [port]` | Build, serve locally, and rebuild on source changes | Text output implemented; JSON output planned |
 | `shorty component:create <id>` | Create a component scaffold | Text output implemented; JSON output planned |
 | `shorty image build` | Build and verify the local Shorty Runtime image explicitly | Implemented; no implicit build or download from ordinary project commands |
@@ -249,7 +301,7 @@ Existing command names remain subject to ADR-0003. Adding JSON output must not c
 
 ## 6.11 Compatibility and evolution
 
-Metadata v1 is implemented. For proposed CLI envelopes and diagnostic codes, the following rules apply only if those interfaces are introduced.
+These rules apply to component metadata v1 and build result v1. JSON output for other commands remains a proposal.
 
 - Version CLI result envelopes independently of component metadata.
 - Adding an optional property is normally a compatible change.
@@ -268,10 +320,10 @@ The following are not fixed by this initial contract:
 - A fixed category taxonomy.
 - Exact discovery continuation policy after invalid components.
 - Complete diagnostic code catalogue.
-- Exact command-specific `data` payloads.
-- Whether JSON output is supported by every command in the first implementation.
+- Payloads for commands other than `build`.
+- Which additional commands will support JSON output.
 
-These details should be resolved through implementation and tests, while preserving the stable principles. The proposed JSON envelope remains subject to review.
+These details should be resolved through implementation and tests, while preserving the stable principles. The build result v1 contract remains in effect.
 
 ## 6.13 Current CLI implementation — component commands
 
@@ -319,7 +371,7 @@ The CLI integration tests cover scaffold contents, optional JavaScript generatio
 
 ### Current scope and limitations
 
-The implemented commands currently provide human-readable terminal output. Project-wide `validate`, static-site `build`, and explicit Runtime image management are implemented as listed in the command table above. Component metadata and page sitemap properties are schema-validated; component-instance data is checked during build. The `--format json` output mode and the versioned JSON result envelope in sections 6.6–6.8 remain contract targets and are not yet implemented.
+Component commands use human-readable output. Only `shorty build` supports `--format json` and the versioned result described in sections 6.6–6.9. Component instances are checked during rendering.
 
 ## 6.14 Current CLI implementation — project initialization
 
@@ -339,7 +391,7 @@ shorty init <project-directory>
 - `.npmrc` contains `allow-git=root` for npm 12 Git dependency approval. Existing compatible `.npmrc` settings are preserved.
 - `init` runs on the host because it creates static files and performs the local npm installation. It does not require Docker or the runtime image.
 - If package files already exist, `init` proceeds only when they already bind the same Shorty version and commit and that package is installed. A mismatched or partial package setup is not overwritten.
-- The initializer adds a neutral base layout, one minimal example page with page data, and the six editable SCSS Grid Foundation files from `src/core/project/grid-foundation/assets/styles/`. The project files are copied from the package's single Core source rather than duplicated in the starter template. The configured Sass map is project-owned and can be edited before rebuilding. Init does not add UI components, a styleguide, preset design tokens, or a Starter Kit.
+- The initializer adds a neutral base layout, editable home and error pages with data and [site assignments](07-project-configuration.md#77-configuration-schema), and the six editable SCSS Grid Foundation files from `src/core/project/grid-foundation/assets/styles/`. The project files are copied from the package's single Core source rather than duplicated in the starter template. The configured Sass map is project-owned and can be edited before rebuilding. Init does not add UI components, a styleguide, preset design tokens, or a Starter Kit.
 - Existing standard directories are preserved.
 - An existing `shorty.config.json` is never overwritten.
 - An existing `shorty.lock.json` is never overwritten.

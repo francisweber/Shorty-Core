@@ -5,6 +5,7 @@ const { spawnSync } = require("node:child_process");
 const Ajv2020 = require("ajv/dist/2020").default;
 const sass = require("sass");
 const { createImageContext, requestedImages, writeImageVariants } = require("./images");
+const { ProjectError } = require("./project/project-loader");
 const { discoverComponents } = require("./component/component-validator");
 
 const PAGE_ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -26,7 +27,7 @@ function readComponentRegistry(project) {
     const results = discoverComponents(project);
     const invalid = results.filter((component) => component.status !== "valid");
     if (invalid.length > 0) {
-        throw new Error(`Komponenten ungültig: ${invalid.map((item) => item.name).join(", ")}`);
+        throw new ProjectError(`Komponenten ungültig: ${invalid.map((item) => item.name).join(", ")}`, "SHORTY_COMPONENT_INVALID");
     }
 
     return Object.fromEntries(results.map(({ name }) => {
@@ -45,18 +46,19 @@ function readComponentRegistry(project) {
     }));
 }
 
-function renderPage(project, { pageId, page, template, route, previewSource }, registry, shared, images) {
+function renderPage(project, { pageId, page, template, route, previewSource }, registry, shared, images, report = false) {
     const deploymentBase = resolveDeploymentBase(project);
     const input = JSON.stringify({
         projectRoot: project.root,
         nodeBinary: process.execPath,
         template: path.relative(project.root, template).split(path.sep).join("/"),
         previewSource,
+        report,
         images: images ? { catalog: images.catalog } : null,
         page,
         shared,
         deploymentBase: deploymentBase.href,
-        publicUrl: previewSource === undefined ? resolvePublicUrl(deploymentBase, route) : null,
+        publicUrl: previewSource === undefined && route.urlPath !== null ? resolvePublicUrl(deploymentBase, route) : null,
         assetBase: route.assetBase,
         pageId,
         dataRoot: project.paths.data.absolute,
@@ -76,6 +78,14 @@ function renderPage(project, { pageId, page, template, route, previewSource }, r
     if (result.error) throw new Error(`PHP/Twig konnte die Seite '${pageId}' nicht rendern: ${result.error.message}`);
     if (result.status !== 0) {
         const error = new Error(`Seite '${pageId}': ${(result.stderr || "Twig-Rendering fehlgeschlagen.").trim()}`);
+        error.pageId = pageId;
+        if (report && result.stdout) {
+            try {
+                error.renderContext = JSON.parse(result.stdout);
+            } catch {
+                // Preserve the rendering failure even if the worker was interrupted.
+            }
+        }
         error.exitCode = result.status === 3 ? 3 : 1;
         throw error;
     }
@@ -189,7 +199,9 @@ function readPageData(project, pageId, { required = true } = {}) {
         const details = (validatePageDataSchema.errors || [])
             .map((error) => `${error.instancePath || "/"}: ${error.message}`)
             .join("; ");
-        throw new Error(`Seitendaten für '${pageId}' sind ungültig (${path.relative(project.root, pageDataPath)}): ${details}`);
+        throw new ProjectError(`Seitendaten für '${pageId}' sind ungültig (${path.relative(project.root, pageDataPath)}): ${details}`,
+            "SHORTY_PAGE_DATA_INVALID", { pageId, file: path.relative(project.root, pageDataPath).split(path.sep).join("/"),
+                errors: validatePageDataSchema.errors });
     }
     return page;
 }
@@ -206,7 +218,7 @@ function readSharedData(project) {
     return shared;
 }
 
-function readProjectPages(project, { required = true } = {}) {
+function readProjectPages(project, { required = true, development = false } = {}) {
     const pagesRoot = project.paths.pages.absolute;
     const pageIds = fs.existsSync(pagesRoot)
         ? fs.readdirSync(pagesRoot, { withFileTypes: true })
@@ -214,21 +226,35 @@ function readProjectPages(project, { required = true } = {}) {
             .map((entry) => entry.name)
             .sort((a, b) => a.localeCompare(b))
         : [];
-    const { homePage } = project.config.site;
-    if (homePage !== undefined && !pageIds.includes(homePage)) {
-        throw new Error(`site.homePage verweist auf eine unbekannte Seite: '${homePage}'.`);
+    const { homePage, notFoundPage } = project.config.site;
+    for (const [key, id] of Object.entries({ homePage, notFoundPage })) {
+        if (id !== undefined && !pageIds.includes(id)) {
+            throw new ProjectError(`site.${key} verweist auf eine unbekannte Seite: '${id}'.`, "SHORTY_PAGE_ASSIGNMENT_INVALID");
+        }
+    }
+    if (notFoundPage !== undefined && notFoundPage === homePage) {
+        throw new ProjectError("site.notFoundPage und site.homePage müssen unterschiedliche Seiten sein.", "SHORTY_PAGE_ASSIGNMENT_INVALID");
     }
     const assigned = new Map();
     return pageIds.map((pageId) => {
         if (!PAGE_ID_PATTERN.test(pageId)) throw new Error(`Ungültige Seiten-ID: ${pageId}`);
-        const page = readPageData(project, pageId, { required });
-        const route = resolvePageOutput(pageId, page, homePage);
+        const isNotFound = pageId === notFoundPage;
+        const page = readPageData(project, pageId, { required: required || isNotFound });
+        const route = resolvePageOutput(pageId, page, project.config.site);
+        if (isNotFound) {
+            page.noindex = true;
+            route.assetBase = development ? "/" : deploymentPath(resolveDeploymentBase(project));
+        }
         const previous = assigned.get(route.filename);
         if (previous !== undefined) {
-            throw new Error(`Ausgabekollision für ${route.filename}: Seiten '${previous}' und '${pageId}'.`);
+            throw new ProjectError(`Ausgabekollision für ${route.filename}: Seiten '${previous}' und '${pageId}'.`, "SHORTY_PAGE_OUTPUT_COLLISION");
         }
         assigned.set(route.filename, pageId);
-        return { pageId, page, route };
+        const template = path.join(pagesRoot, pageId, `${pageId}.tpl`);
+        if ((required || isNotFound) && !fs.statSync(template, { throwIfNoEntry: false })?.isFile()) {
+            throw new Error(`Seitentemplate fehlt: ${path.relative(project.root, template)}`);
+        }
+        return { pageId, page, route, template };
     });
 }
 
@@ -237,11 +263,17 @@ function validateProjectPages(project) {
     return readProjectPages(project, { required: false }).length;
 }
 
-function resolvePageOutput(pageId, page, homePage) {
+function resolvePageOutput(pageId, page, { homePage, notFoundPage } = {}) {
+    if (pageId === notFoundPage) {
+        if (page.publicPath !== undefined) {
+            throw new ProjectError(`publicPath ist für site.notFoundPage '${pageId}' nicht zulässig.`, "SHORTY_PAGE_ASSIGNMENT_INVALID");
+        }
+        return { filename: "404.html", urlPath: null };
+    }
     const publicPath = page?.publicPath;
     if (publicPath !== undefined) {
         if (pageId === homePage || publicPath.startsWith("/assets/")) {
-            throw new Error(`publicPath '${publicPath}' ist für Seite '${pageId}' nicht zulässig (Startseite oder reservierter Asset-Pfad).`);
+            throw new ProjectError(`publicPath '${publicPath}' ist für Seite '${pageId}' nicht zulässig (Startseite oder reservierter Asset-Pfad).`, "SHORTY_PAGE_ASSIGNMENT_INVALID");
         }
         const directory = publicPath.slice(1);
         return {
@@ -292,12 +324,16 @@ function resolveDeploymentBase(project) {
     return base;
 }
 
+function deploymentPath(base) {
+    // Always start with exactly one slash: //host would be a network URL.
+    return base.pathname.replace(/^\/+/, "/");
+}
+
 function resolvePublicUrl(base, route) {
     return new URL(route.urlPath, base).href;
 }
 
-function createSitemap(project, outputs) {
-    const base = resolveDeploymentBase(project);
+function createSitemap(project, outputs, base = resolveDeploymentBase(project)) {
     const entries = outputs
         .filter(({ page }) => page.sitemap !== false && page.noindex !== true)
         .map(({ route }) => {
@@ -345,11 +381,11 @@ function processProjectAssets(project, outputRoot, development, omitted = new Se
             if (path.basename(sourcePath).startsWith("_")) continue;
             const cssPath = relativePath.replace(/\.scss$/i, ".css");
             if (cssPath === "shorty.css" || cssPath === path.join("preview", "shorty.css") || cssPath.startsWith(`pages${path.sep}`) || cssPath.startsWith(`components${path.sep}`)) {
-                throw new Error(`Asset-Pfad ist für Shorty-Ausgaben reserviert: '${cssPath}'.`);
+                throw new ProjectError(`Asset-Pfad ist für Shorty-Ausgaben reserviert: '${cssPath}'.`, "SHORTY_ASSET_CONFLICT");
             }
             const outputPath = path.join(outputAssetsRoot, cssPath);
             if (files.some((candidate) => path.relative(assetsRoot, candidate) === cssPath)) {
-                throw new Error(`Asset-Konflikt: SCSS und CSS erzeugen denselben Ausgabepfad '${cssPath}'.`);
+                throw new ProjectError(`Asset-Konflikt: SCSS und CSS erzeugen denselben Ausgabepfad '${cssPath}'.`, "SHORTY_ASSET_CONFLICT");
             }
             const result = sass.compile(sourcePath, {
                 style: "compressed",
@@ -362,7 +398,7 @@ function processProjectAssets(project, outputRoot, development, omitted = new Se
         }
 
         if (relativePath === "shorty.css" || relativePath === path.join("preview", "shorty.css") || relativePath.startsWith(`pages${path.sep}`) || relativePath.startsWith(`components${path.sep}`)) {
-            throw new Error(`Asset-Pfad ist für Shorty-Ausgaben reserviert: '${relativePath}'.`);
+            throw new ProjectError(`Asset-Pfad ist für Shorty-Ausgaben reserviert: '${relativePath}'.`, "SHORTY_ASSET_CONFLICT");
         }
         const outputPath = path.join(outputAssetsRoot, relativePath);
         fs.mkdirSync(path.dirname(outputPath), { recursive: true });
@@ -417,7 +453,7 @@ function writeAssets(project, registry, outputs, outputRoot, { development, comp
             const asset = `assets/component-${id}.css`;
             const target = path.join(outputRoot, asset);
             if (pathExists(target)) {
-                throw new Error(`Asset-Konflikt: '${asset}' ist bereits belegt (Komponente '${id}').`);
+                throw new ProjectError(`Asset-Konflikt: '${asset}' ist bereits belegt (Komponente '${id}').`, "SHORTY_ASSET_CONFLICT");
             }
             fs.writeFileSync(target, css ? css + "\n" : "", { encoding: "utf8", flag: "wx" });
         }
@@ -743,28 +779,24 @@ function promoteOutput(project, outputContext, transaction, paths) {
     writeTransaction(paths.journalPath, transaction);
 }
 
-function buildProject(project, { development = false, componentCss = false } = {}) {
+function buildProject(project, { development = false, componentCss = false, report = false } = {}) {
     const outputContext = resolveSafeOutput(project);
     recoverOutputTransaction(project, outputContext);
 
     const pagesRoot = project.paths.pages.absolute;
     if (!fs.existsSync(pagesRoot)) throw new Error(`Seitenverzeichnis fehlt: ${project.paths.pages.relative}`);
 
-    const pages = readProjectPages(project);
+    const pages = readProjectPages(project, { development });
     if (!development && pages.length === 0) throw new Error("Keine Seiten gefunden.");
 
+    const base = resolveDeploymentBase(project);
     const shared = readSharedData(project);
     const registry = readComponentRegistry(project);
     const images = createImageContext(project, registry);
     const outputs = [];
     for (const entry of pages) {
-        const { pageId, page } = entry;
-        const template = path.join(pagesRoot, pageId, `${pageId}.tpl`);
-        if (!fs.existsSync(template) || !fs.statSync(template).isFile()) {
-            throw new Error(`Seitentemplate fehlt: ${path.relative(project.root, template)}`);
-        }
-
-        const { html, componentIds, imageSources } = renderPage(project, { ...entry, template }, registry, shared, images);
+        const { page } = entry;
+        const { html, componentIds, imageSources } = renderPage(project, entry, registry, shared, images, report);
         outputs.push({
             ...entry,
             componentIds,
@@ -808,7 +840,7 @@ function buildProject(project, { development = false, componentCss = false } = {
             fs.writeFileSync(target,
                 inspector ? wrapInspector(html, paths.stagePath, project) : html, "utf8");
         }
-        fs.writeFileSync(path.join(paths.stagePath, "sitemap.xml"), createSitemap(project, outputs), { encoding: "utf8" });
+        fs.writeFileSync(path.join(paths.stagePath, "sitemap.xml"), createSitemap(project, outputs, base), { encoding: "utf8" });
         fs.writeFileSync(
             path.join(paths.stagePath, path.basename(paths.markerPath)),
             `${JSON.stringify({ id: transactionId })}\n`,
@@ -837,6 +869,19 @@ function buildProject(project, { development = false, componentCss = false } = {
         fs.unlinkSync(paths.journalPath);
     } catch (error) {
         console.warn(`Build-Ausgabe wurde bereitgestellt, Transaktionsbereinigung steht noch aus: ${error.message}`);
+    }
+    if (report && !development) {
+        return {
+            output: project.paths.output.relative,
+            deploymentPath: deploymentPath(base),
+            pages: outputs.map(({ pageId, route, componentIds }) => ({
+                pageId,
+                filename: route.filename,
+                urlPath: route.urlPath,
+                assetBase: route.assetBase,
+                components: componentIds,
+            })),
+        };
     }
     return outputs.map(({ pageId }) => pageId);
 }

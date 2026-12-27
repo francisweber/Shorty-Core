@@ -27,6 +27,14 @@ Build with your own components and use the [Shorty Starter Kit](https://github.c
 - **Image optimisation.** Opt in to responsive WebP variants at build time while keeping the original source images.
 - **Static output.** Build HTML, CSS, JavaScript, assets, and an XML sitemap. The generated site can be hosted without Shorty, PHP, Node.js, or Docker.
 
+### Shorty Core 2.2.0 release candidate
+
+New projects map `home` to `index.html` and `not-found` to `404.html`. Existing projects keep their routes unless you configure `site.homePage` or `site.notFoundPage`. The development server returns HTTP 404 for unknown pages. Configure your [production server or CMS](docs/04-data-and-rendering.md#website-404-page) to serve the error page at the requested URL with the same status.
+
+Use `npm exec -- shorty build --format json` for [resolved routes, rendered component types and diagnostics](docs/06-machine-readable-tooling-contracts.md#67-json-result-envelope). Add `--component-css` to export individual stylesheets in the same build. Text remains the default.
+
+**Figma Importer 0.1.2:** Its integrated project preview reserves `dist/index.html` and conflicts with the new home page. Keep the existing Core pin and classic routes for that preview. The separate source bundle workflow remains available.
+
 ### What’s new in Shorty Core 2.1.0
 
 Choose a home page with `site.homePage`, publish individual pages at directory URLs with `publicPath` and share content through `data/shared.json`. Opt in to canonical and Open Graph tags with `{{ shorty_seo() }}`. Production stylesheet URLs now include a content hash. Use `npm exec -- shorty build --component-css` to export styles for rendered components alongside the usual bundle. See [routing, metadata and CSS output](docs/04-data-and-rendering.md#initial-implemented-build-convention).
@@ -39,7 +47,7 @@ You need Git with HTTPS access to GitHub, Node.js 24 or later, npm 10.2.0 or lat
 
 ### Initialise a project
 
-This example installs **Shorty Core 2.1.0** from a verified public Git commit over HTTPS. No GitHub login is required. Start with a new website directory. `shorty init` creates a minimal page and an editable grid foundation, installs Shorty in the project, and records the exact Git commit in the npm lockfile.
+The Quick Start stays on the last verified public revision while 2.2.0 is under review. It installs **Shorty Core 2.1.0** from a verified public Git commit over HTTPS. No GitHub login is required. Start with a new website directory. `shorty init` creates a minimal page and an editable grid foundation, installs Shorty in the project, and records the exact Git commit in the npm lockfile.
 
 ```sh
 export SHORTY_CORE_COMMIT=a3749d58821ec74871874a7ce1436e56e9e65e0e

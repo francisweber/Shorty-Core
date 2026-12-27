@@ -77,13 +77,25 @@ function seoSharingImage(stdClass $source, string $field, string $deploymentBase
     ];
 }
 
-function renderSeoMetadata(stdClass $page, stdClass $shared, string $publicUrl, string $deploymentBase): string
+function renderSeoMetadata(stdClass $page, stdClass $shared, ?string $publicUrl, string $deploymentBase): string
 {
     $pageSeo = seoObject($page, 'seo', 'page.seo');
     $sharedSeo = seoObject($shared, 'seo', 'shared.seo');
     $sources = ['page.seo' => $pageSeo, 'page' => $page, 'shared.seo' => $sharedSeo];
     $title = seoText($sources, 'title');
     $description = seoText($sources, 'description');
+    $escape = static fn(string|int $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $tags = [];
+    if ($title !== null) {
+        $tags[] = '<title>' . $escape($title) . '</title>';
+    }
+    if ($description !== null) {
+        $tags[] = '<meta name="description" content="' . $escape($description) . '">';
+    }
+    if ($publicUrl === null) {
+        return implode("\n", $tags);
+    }
+
     $openGraphSources = [
         'page.seo.openGraph' => seoObject($pageSeo, 'openGraph', 'page.seo.openGraph'),
         'shared.seo.openGraph' => seoObject($sharedSeo, 'openGraph', 'shared.seo.openGraph'),
@@ -98,14 +110,6 @@ function renderSeoMetadata(stdClass $page, stdClass $shared, string $publicUrl, 
         }
     }
 
-    $escape = static fn(string|int $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    $tags = [];
-    if ($title !== null) {
-        $tags[] = '<title>' . $escape($title) . '</title>';
-    }
-    if ($description !== null) {
-        $tags[] = '<meta name="description" content="' . $escape($description) . '">';
-    }
     $tags[] = '<link rel="canonical" href="' . $escape($publicUrl) . '">';
     if ($openGraphTitle !== null && $image !== []) {
         $graph = ['og:title' => $openGraphTitle, 'og:type' => 'website', 'og:url' => $publicUrl] + $image;

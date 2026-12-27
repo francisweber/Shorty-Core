@@ -309,7 +309,7 @@ test("init bootstraps a fresh local npm project and reports its neutral scaffold
         `Shorty ${SHORTY_VERSION} ist lokal installiert.`,
         "package-lock.json bindet die Shorty-Abhängigkeit an einen Git-Commit.",
         "",
-        "Angelegt: neutrale Projektstruktur mit Konfiguration, minimaler Beispielseite, Seitendaten und gemeinsamer SCSS-Grid-Foundation.",
+        "Angelegt: neutrale Projektstruktur mit Konfiguration, Startseite, 404-Seite, Seitendaten und gemeinsamer SCSS-Grid-Foundation.",
         "",
         "Trage zunächst eine echte HTTP(S)-Basis-URL unter site.url in shorty.config.json ein.",
         "",
@@ -336,6 +336,12 @@ test("init bootstraps a fresh local npm project and reports its neutral scaffold
     assert.equal(fs.existsSync(path.join(target, "shorty.config.json")), true);
     assert.equal(fs.existsSync(path.join(target, "shorty.lock.json")), false);
     assert.equal(fs.existsSync(path.join(target, "pages", "home", "home.tpl")), true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(target, "shorty.config.json"))).site,
+        { url: "", homePage: "home", notFoundPage: "not-found" });
+    const { STARTER_FILES } = require("../../src/core/project/starter-template");
+    for (const file of ["pages/not-found/not-found.tpl", "data/pages/not-found/page.json"]) {
+        assert.equal(fs.readFileSync(path.join(target, file), "utf8"), STARTER_FILES[file]);
+    }
     assert.equal(fs.existsSync(path.join(target, "pages", "styleguide")), false);
     assert.deepEqual(fs.readdirSync(path.join(target, "components")), []);
     assert.deepEqual(fs.readFileSync(path.join(target, ".gitignore"), "utf8").trim().split("\n"), ["node_modules/", "dist/"]);
@@ -805,4 +811,53 @@ test("foundation installation runs non-interactively without inheriting stdin", 
     assert.deepEqual(calls[0].args, ["image", "inspect", "shorty-runtime:test"]);
     assert.ok(!calls[1].args.includes("-it"));
     assert.deepEqual(calls[1].stdio, ["ignore", "inherit", "pipe"]);
+});
+
+test("host JSON build handles usage, Docker preflight, missing image and broken runtime output", async context => {
+    const cwd = createProjectPath();
+    context.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+    const args = ["build", "--format", "json"];
+    const check = async (extra, options, status, diagnostic) => {
+        const output = [];
+        const code = await run([...args, ...extra], {
+            cwd, env: {}, write: value => output.push(value), writeError: assert.fail,
+            checkToolchain: () => ({ code: 0 }), checkDocker: () => ({ code: 0 }),
+            ...options
+        });
+        assert.equal(code, status);
+        assert.equal(output.length, 1);
+        const result = JSON.parse(output[0]);
+        assert.equal(result.ok, false);
+        assert.equal(result.data, null);
+        assert.equal(result.diagnostics[0].code, diagnostic);
+        assert.ok(!output[0].includes(cwd));
+    };
+    await check(["--format", "text"], {}, 2, "SHORTY_BUILD_USAGE");
+    await check(["--unknown"], {}, 2, "SHORTY_BUILD_USAGE");
+    await check([], { checkDocker: () => ({ code: 127 }) }, 127, "SHORTY_DOCKER_UNAVAILABLE");
+    const runtime = (inspect, response, exit) => ({
+        spawnImpl(command, argv, options) {
+            assert.equal(command, "docker");
+            const child = fakeChild();
+            if (argv[0] === "run") {
+                assert.deepEqual(argv.slice(-3), args);
+                assert.equal(options.stdio[1], "pipe");
+                child.stdout = new (require("node:stream").PassThrough)();
+            }
+            process.nextTick(() => {
+                if (child.stdout) child.stdout.end(response);
+                child.emit("close", child.stdout ? exit : inspect, null);
+            });
+            return child;
+        }
+    });
+    await check([], runtime(1), 1, "SHORTY_RUNTIME_ERROR");
+    await check([], runtime(0, '{"partial":', 125), 125, "SHORTY_RUNTIME_ERROR");
+    await check([], runtime(0, 'banner\n{}', 0), 1, "SHORTY_RUNTIME_ERROR");
+    await check([], runtime(0, '{"schemaVersion":1,"ok":true,"command":"build","data":{"pages":[]},"diagnostics":[]}', 1),
+        1, "SHORTY_RUNTIME_ERROR");
+    await check([], runtime(0, '{"schemaVersion":1,"ok":true,"command":"build","data":{"pages":[{}]},"diagnostics":[]}', 0),
+        1, "SHORTY_RUNTIME_ERROR");
+    await check([], runtime(0, '{"schemaVersion":1,"ok":false,"command":"build","data":null,"diagnostics":[]}', 1),
+        1, "SHORTY_RUNTIME_ERROR");
 });

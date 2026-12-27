@@ -15,13 +15,14 @@ const {
     isValidComponentName,
     validateMetadata
 } = require("../src/core/component/component-validator");
+const { wantsBuildJson, parseBuildOptions, buildResult, buildFailure } = require("../src/build-cli");
 const { buildProject, validateProjectPages } = require("../src/core/site-builder");
 const { startDevelopmentServer } = require("../src/core/dev-server");
 const { parseStarterKitOptions } = require("../src/core/project/starter-kit-options");
 const { withStarterKitReadline, confirmStarterKitInstall } = require("../src/core/project/starter-kit-prompts");
 const { readStarterKit, installStarterKit } = require("../src/core/project/starter-kit-installer");
 const { installFoundation } = require("../src/core/project/foundation-installer");
-const { STARTER_FILES } = require("../src/core/project/starter-template");
+const { STARTER_FILES, STARTER_SITE } = require("../src/core/project/starter-template");
 
 function showHelp() {
     console.log(`
@@ -34,7 +35,7 @@ Verwendung:
   shorty component:list
   shorty validate
   shorty init [project-directory]
-  shorty build [--component-css]
+  shorty build [--component-css] [--format text|json]
   shorty serve [port]
   shorty install foundation
   shorty install starter-kit --source <verzeichnis> [--all | --components <ids>]
@@ -52,6 +53,7 @@ Befehle:
 Optionen:
 
   --with-js           Erzeugt zusätzlich eine JavaScript-Datei
+  --format text|json  Build-Ergebnis als Text (Standard) oder JSON
   --component-css     Gibt beim Build zusätzlich CSS je verwendeter Komponente aus
   --help              Zeigt diese Hilfe
 
@@ -202,7 +204,7 @@ function initializeProject(targetArgument) {
     const config = {
         configVersion: 1,
         project: { name: projectName },
-        site: { url: "" }
+        site: STARTER_SITE
     };
 
     try {
@@ -327,7 +329,7 @@ function initializeProject(targetArgument) {
         console.log(`  ${directory.relativePath}`);
     }
 
-    console.log(`  ${starterFiles.length} Scaffold-Dateien (Basislayout, minimale Beispielseite, Seitendaten und gemeinsame SCSS-Grid-Foundation)`);
+    console.log(`  ${starterFiles.length} Scaffold-Dateien (Basislayout, Startseite, 404-Seite, Seitendaten und gemeinsame SCSS-Grid-Foundation)`);
     console.log("  shorty.config.json");
     console.log("");
     console.log("Trage vor validate/build eine echte HTTP(S)-Basis-URL unter site.url in shorty.config.json ein.");
@@ -522,6 +524,50 @@ function createComponent(name, options = {}, project) {
     console.log("");
 }
 
+function projectExitCode(error) {
+    return ["SHORTY_PROJECT_SCHEMA_UNAVAILABLE", "SHORTY_PROJECT_RELEASE_SCHEMA_UNAVAILABLE"].includes(error.code) ? 3 : 1;
+}
+
+function buildErrorResult(error, project) {
+    // Do not serialize exceptions, raw configuration, compiler excerpts or worker output.
+    if (error instanceof ProjectError) {
+        const { code, details } = error;
+        if (details.errors?.length) {
+            return buildResult(null, details.errors.map(({ instancePath, message }) => ({
+                severity: "error", code, message, pointer: instancePath,
+                file: details.file || (details.lockPath ? RELEASE_LOCK_FILENAME : "shorty.config.json"),
+                pageId: details.pageId,
+            })));
+        }
+        if (code === "SHORTY_PROJECT_SITE_URL_INVALID") {
+            return buildFailure(code, `Ungültige site.url: ${details.reason}.`, { pointer: "/site/url" });
+        }
+        return buildFailure(code, code.startsWith("SHORTY_PROJECT_") ? error.message.split(": ")[0] : error.message);
+    }
+    if (error.pageId) {
+        const { syntax, message: validationMessage, ...context } = error.renderContext || {};
+        context.pageId = error.pageId;
+        if (context.componentId) {
+            return buildFailure("SHORTY_COMPONENT_SCHEMA_INVALID", validationMessage, context);
+        }
+        const message = error.exitCode === 3 ? "Twig-Abhängigkeit fehlt."
+            : syntax ? "Syntaxfehler im Twig-Template." : "Twig konnte die Seite nicht rendern. Prüfe Template und verwendete Daten.";
+        return buildFailure("SHORTY_RENDER_FAILED", message, context);
+    }
+    if (error.span?.start) {
+        const { start, url } = error.span;
+        const context = { line: start.line + 1, column: start.column + 1 };
+        if (url?.protocol === "file:" && project) {
+            const file = path.relative(project.root, require("node:url").fileURLToPath(url));
+            if (!file.startsWith("..") && !path.isAbsolute(file)) context.file = file.split(path.sep).join("/");
+        }
+        return buildFailure("SHORTY_SASS_FAILED", "SCSS-Kompilierung fehlgeschlagen.", context);
+    }
+    const reason = error.code ? `Dateisystemfehler beim Build (${error.code}).`
+        : error.message.split(/\n| \(|: /, 1)[0];
+    return buildFailure("SHORTY_BUILD_FAILED", reason);
+}
+
 function reportProjectError(error) {
     if (error instanceof ProjectError) {
         console.error("");
@@ -536,12 +582,7 @@ function reportProjectError(error) {
         }
 
         console.error("");
-        process.exitCode = [
-            "SHORTY_PROJECT_SCHEMA_UNAVAILABLE",
-            "SHORTY_PROJECT_RELEASE_SCHEMA_UNAVAILABLE"
-        ].includes(error.code)
-            ? 3
-            : 1;
+        process.exitCode = projectExitCode(error);
         return;
     }
 
@@ -614,11 +655,7 @@ async function installCommand(args) {
 function main() {
     const args = process.argv.slice(2);
 
-    if (
-        args.includes("--help") ||
-        args.includes("-h") ||
-        args.length === 0
-    ) {
+    if (!wantsBuildJson(args) && (args.includes("--help") || args.includes("-h") || args.length === 0)) {
         showHelp();
         return;
     }
@@ -675,20 +712,25 @@ function main() {
     }
 
     if (command === "build") {
-        const [option] = commandArguments;
-        if (commandArguments.length > 1 || (option !== undefined && option !== "--component-css")) {
-            console.error("Fehler: build benötigt keine zusätzlichen Argumente außer der optionalen Angabe --component-css.");
+        const options = parseBuildOptions(commandArguments);
+        if (options.error) {
+            if (wantsBuildJson(args)) console.log(JSON.stringify(buildFailure("SHORTY_BUILD_USAGE", options.error)));
+            else console.error(options.error);
             process.exitCode = 2;
             return;
         }
 
+        const json = options.format === "json";
+        let project;
         try {
-            const project = loadProject();
-            const pages = buildProject(project, { componentCss: option === "--component-css" });
-            console.log(`Build erfolgreich: ${pages.length} Seite(n) nach ${project.paths.output.relative} geschrieben.`);
+            project = loadProject();
+            const pages = buildProject(project, { componentCss: options.componentCss, report: json });
+            if (json) console.log(JSON.stringify(buildResult(pages)));
+            else console.log(`Build erfolgreich: ${pages.length} Seite(n) nach ${project.paths.output.relative} geschrieben.`);
         } catch (error) {
-            console.error(`Build fehlgeschlagen: ${error.message}`);
-            process.exitCode = error.exitCode || 1;
+            if (json) console.log(JSON.stringify(buildErrorResult(error, project)));
+            else console.error(`Build fehlgeschlagen: ${error.message}`);
+            process.exitCode = error.exitCode || projectExitCode(error);
         }
         return;
     }

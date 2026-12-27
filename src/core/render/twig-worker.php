@@ -62,6 +62,7 @@ final class ComponentInstanceWorker
     private const REQUEST_TIMEOUT_SECONDS = 30;
     private $process = null;
     private array $pipes = [];
+    public ?array $validation = null;
 
     public function __construct(private readonly array $input)
     {
@@ -133,6 +134,7 @@ final class ComponentInstanceWorker
             throw new RuntimeException('Ungültige Antwort des Komponenten-Workers.');
         }
         if (isset($reply['error'])) {
+            $this->validation = $reply['validation'] ?? null;
             throw new RuntimeException($reply['error']);
         }
         return $reply;
@@ -226,8 +228,8 @@ try {
     // Each invocation owns a separate child scope, even when a file instance is reused.
     $scopes = [['identity' => 'page:' . $input['pageId'], 'keys' => [], 'occurrences' => []]];
     $seoRendered = false;
-    $twig->addFunction(new TwigFunction('shorty_seo', static function () use ($document, &$seoRendered, &$scopes): Markup|string {
-        if ($seoRendered || count($scopes) !== 1 || !isset($document->publicUrl)) {
+    $twig->addFunction(new TwigFunction('shorty_seo', static function () use ($document, $preview, &$seoRendered, &$scopes): Markup|string {
+        if ($seoRendered || count($scopes) !== 1 || $preview) {
             return '';
         }
         $html = renderSeoMetadata($document->page, $document->shared, $document->publicUrl, $document->deploymentBase);
@@ -309,6 +311,14 @@ try {
         JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
     ));
 } catch (Throwable $error) {
+    if ($input['report'] ?? false) {
+        $context = $instances?->validation ?? [];
+        if ($error instanceof Twig\Error\Error && $error->getTemplateLine() > 0) {
+            $context['line'] = $error->getTemplateLine();
+        }
+        if ($error instanceof Twig\Error\SyntaxError) $context['syntax'] = true;
+        fwrite(STDOUT, json_encode((object) $context, JSON_THROW_ON_ERROR));
+    }
     fwrite(STDERR, $error->getMessage() . "\n");
     $exitCode = 1;
 } finally {

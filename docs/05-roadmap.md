@@ -15,7 +15,7 @@ The 2.0 Core release is a slim, CMS-independent development and build platform. 
 
 The 2.0 Core release excludes a prebuilt UI library, Visual Inspector, component-overview page, multilingual build pipeline, Figma-to-Shorty, and separately installable Starter Kits. This is the historical release boundary. The Component Page, Inspector, and local Starter-Kit installer were implemented in subsequent Core work. Starter Kits live in separate repositories.
 
-The agreed initializer target is a neutral, functional project scaffold with one minimal example page and no Button or Form component examples. Host requirements are Node.js `>=24`, npm `>=10.2.0`, Git access to the public Shorty repository for initialization, and Docker for Runtime image builds and container-backed project commands. The initial public CLI version was `2.0.0`; the separate Docker Runtime manifest retains its own version.
+The original 2.0 initializer target was a neutral, functional project scaffold with one minimal example page and no Button or Form component examples. Host requirements are Node.js `>=24`, npm `>=10.2.0`, Git access to the public Shorty repository for initialization, and Docker for Runtime image builds and container-backed project commands. The initial public CLI version was `2.0.0`; the separate Docker Runtime manifest retains its own version.
 
 ### Implemented 2.0 Core scope
 
@@ -35,6 +35,13 @@ The agreed initializer target is a neutral, functional project scaffold with one
 - [x] Verify the [2.1.0 Quick Start pin](../README.md#quick-start-shorty-210) with a fresh anonymous HTTPS install, matching Docker image, [runtime integration tests](../docker/runtime/README.md#complete-test-coverage-host-plus-container), Starter Kit and synthetic importer workflow.
 
 The release target is macOS Apple Silicon. Other native platforms remain unverified and are outside this release gate.
+
+### Shorty Core 2.2.0 candidate
+
+- [x] Initialize editable home and error pages with [optional site assignments](07-project-configuration.md#77-configuration-schema). Existing projects keep their routes.
+- [x] Validate assignments, write `index.html` and `404.html`, and keep the error page out of the sitemap and search index.
+- [x] Serve the configured error page for unknown page URLs with HTTP 404. [Production hosting](../CONVENTIONS.md#website-404-page) remains the project's responsibility.
+- [ ] Verify a public 2.2.0 installation and its commit-bound Docker image before updating the Quick Start pin.
 
 ## Phase 0 — Architecture foundation
 
@@ -93,7 +100,8 @@ Implement the reusable, project-independent foundation of Shorty.
 - [x] Establish initial build output and development workflow.
 - [x] Establish module boundaries and exercise core behaviour in project-neutral temporary test projects.
 - [x] Establish stable project, page, component, and instance identifiers and the initial machine-readable component contracts.
-- [ ] Complete the proposed machine-readable CLI JSON result and diagnostic contracts.
+- [x] Report production pages, routes, resource bases and rendered component types through [build JSON v1](06-machine-readable-tooling-contracts.md#67-json-result-envelope).
+- [ ] Extend the proposed machine-readable CLI result and diagnostic contracts to other commands.
 
 The core must not contain project-specific components, templates, content, or assumptions about a particular customer's website.
 
@@ -112,7 +120,7 @@ Develop the CLI into the central interface for using Shorty.
 - [x] Implement explicit local Runtime image management (`shorty image build`).
 - [x] Provide human-readable command output, actionable errors, and tested exit-code behaviour for implemented commands.
 - [x] Developer workflows are exercised on macOS Apple Silicon. Native validation on macOS Intel, Windows, and Linux is outside the 2.0.0 release target; broader external-agent interoperability remains future work.
-- [~] Document the implemented command surface and core exit-code contracts; the proposed JSON output contract remains open.
+- [~] Document the implemented command surface and core exit-code contracts. JSON contracts beyond the production build remain open.
 
 The CLI should provide a stable and predictable interface to Shorty's capabilities. It should not require users or AI agents to understand internal implementation details.
 

@@ -81,10 +81,12 @@ async function exerciseInitServe(context, homePage) {
 
     const configPath = path.join(projectRoot, "shorty.config.json");
     const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-    assert.deepEqual(config.site, { url: "" });
-    config.site.url = "https://example.test/";
-    if (homePage) {
-        config.site.homePage = homePage;
+    assert.deepEqual(config.site, { url: "", homePage: "home", notFoundPage: "not-found" });
+    config.site.url = "https://example.test/portfolio/";
+    if (!homePage) {
+        delete config.site.homePage;
+        delete config.site.notFoundPage;
+    } else {
         fs.mkdirSync(path.join(projectRoot, "pages/detail"));
         fs.mkdirSync(path.join(projectRoot, "data/pages/detail"));
         fs.writeFileSync(path.join(projectRoot, "pages/detail/detail.tpl"), "<html><head>{{ shorty_seo() }}</head><body>{{ shared.label }}</body></html>");
@@ -155,11 +157,31 @@ async function exerciseInitServe(context, homePage) {
     }, "das geänderte neutrale SCSS sollte neu gebaut und ausgeliefert werden", serve, () => logs);
 
     if (homePage) {
+        const direct = await getText(origin + "/404.html");
+        assert.equal(direct.status, 200);
+        assert.equal(direct.robots, "noindex");
+        assert.match(direct.body, /href="\/">Zurück zur Startseite/);
+        assert.match(direct.body, /href="\/assets\/styles\/base.css"/);
+        assert.doesNotMatch(direct.body, /portfolio|example\.test/);
+        for (const url of ["/missing", "/missing/", "/a/b/c/", "/a/b/info.html?x=1"]) {
+            const response = await fetch(origin + url, { redirect: "manual" });
+            assert.equal(response.status, 404);
+            assert.match(response.headers.get("content-type"), /^text\/html/);
+            assert.equal(response.headers.get("x-robots-tag"), "noindex");
+            assert.equal(await response.text(), direct.body);
+        }
+        for (const url of ["/missing.css", "/a.js", "/x.webp", "/f.woff2", "/file.pdf", "/assets/missing",
+            "/assets/pages/inspector/bad.html", "/__shorty/missing", "/images/x%2Epng"]) {
+            const response = await getText(origin + url);
+            assert.equal(response.status, 404);
+            assert.match(response.contentType, /^text\/plain/);
+            assert.equal(response.body, "Not found\n");
+        }
         const detailUrl = `${origin}/references/detail/`;
         const detail = await getText(detailUrl);
         assert.equal(detail.status, 200);
         assert.equal(detail.robots, "noindex");
-        assert.match(detail.body, /<link rel="canonical" href="https:\/\/example.test\/references\/detail\/">/);
+        assert.match(detail.body, /<link rel="canonical" href="https:\/\/example.test\/portfolio\/references\/detail\/">/);
         assert.match(detail.body, /Shared detail/);
         const stylesheet = detail.body.match(/href="([^"]*base\.css)"/)[1];
         assert.equal((await getText(new URL(stylesheet, detailUrl))).status, 200);
@@ -182,9 +204,11 @@ async function exerciseInitServe(context, homePage) {
         assert.equal((await getText(`${origin}/`)).status, 404, "an explicit home must not fall back to another page");
     } else {
         assert.equal((await getText(`${origin}/home.html`)).body, (await getText(`${origin}/`)).body);
-        assert.equal((await getText(`${origin}/index.html`)).status, 404);
+        assert.equal((await getText(origin + "/index.html")).status, 404);
+        assert.equal((await getText(origin + "/unknown")).body, "Not found\n");
+        assert.equal((await getText(origin + "/not-found.html")).status, 200);
     }
 }
 
-test("shorty init creates a neutral minimal page served with live reload", (context) => exerciseInitServe(context));
-test("serve uses the configured home output with live reload and never falls back", (context) => exerciseInitServe(context, "home"));
+test("legacy projects without route assignments retain home fallback and plain 404 responses", (context) => exerciseInitServe(context));
+test("serve uses the initialized home and error pages with live reload and nested routes", (context) => exerciseInitServe(context, "home"));
