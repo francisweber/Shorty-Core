@@ -27,7 +27,7 @@ Build with your own components and use the [Shorty Starter Kit](https://github.c
 - **Image optimisation.** Opt in to responsive WebP variants at build time while keeping the original source images.
 - **Static output.** Build HTML, CSS, JavaScript, assets, and an XML sitemap. The generated site can be hosted without Shorty, PHP, Node.js, or Docker.
 
-### Shorty Core 2.2.0 release candidate
+### Shorty Core 2.2.0
 
 New projects map `home` to `index.html` and `not-found` to `404.html`. Existing projects keep their routes unless you configure `site.homePage` or `site.notFoundPage`. The development server returns HTTP 404 for unknown pages. Configure your [production server or CMS](docs/04-data-and-rendering.md#website-404-page) to serve the error page at the requested URL with the same status.
 
@@ -41,16 +41,16 @@ Choose a home page with `site.homePage`, publish individual pages at directory U
 
 <a name="quick-start-shorty-200"></a>
 
-## Quick Start: Shorty 2.1.0
+## Quick Start: Shorty 2.2.0
 
 You need Git with HTTPS access to GitHub, Node.js 24 or later, npm 10.2.0 or later, and a running Docker Engine. The commands below use Mise to select Node.js 24.22.2. PHP and Composer are provided by the Docker build environment. The workflow has been verified on macOS with Apple Silicon.
 
 ### Initialise a project
 
-The Quick Start stays on the last verified public revision while 2.2.0 is under review. It installs **Shorty Core 2.1.0** from a verified public Git commit over HTTPS. No GitHub login is required. Start with a new website directory. `shorty init` creates a minimal page and an editable grid foundation, installs Shorty in the project, and records the exact Git commit in the npm lockfile.
+This Quick Start installs **Shorty Core 2.2.0** from a verified public Git commit over HTTPS. No GitHub login is required. Start with a new website directory. `shorty init` creates a home page, a 404 page and an editable grid foundation. It installs Shorty locally and records the exact Git commit in the npm lockfile.
 
 ```sh
-export SHORTY_CORE_COMMIT=a3749d58821ec74871874a7ce1436e56e9e65e0e
+export SHORTY_CORE_COMMIT=cf8ce51e8b3c9bf7b135e9b4502effd531ccb7e5
 SHORTY_BOOTSTRAP_DIR="$(mktemp -d)"
 SHORTY_SITE_DIR="$HOME/Sites/my-shorty-site"
 

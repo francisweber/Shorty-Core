@@ -32,7 +32,7 @@ The original 2.0 initializer target was a neutral, functional project scaffold w
 - [x] Publish the 2.0.0 baseline and verify the public HTTPS Quick Start pin with a fresh project and `npm ci`.
 - [x] Implement and test optional home and nested routes, shared JSON, content-versioned CSS, component CSS export and opt-in SEO and Open Graph output for 2.1.0.
 - [x] Document flexible component content, structural review and design decisions for unspecified states.
-- [x] Verify the [2.1.0 Quick Start pin](../README.md#quick-start-shorty-210) with a fresh anonymous HTTPS install, matching Docker image, [runtime integration tests](../docker/runtime/README.md#complete-test-coverage-host-plus-container), Starter Kit and synthetic importer workflow.
+- [x] Verify the [2.1.0 Quick Start pin](https://github.com/francisweber/Shorty-Core/blob/v2.1.0/README.md#quick-start-shorty-210) with a fresh anonymous HTTPS install, matching Docker image, [runtime integration tests](../docker/runtime/README.md#complete-test-coverage-host-plus-container), Starter Kit and synthetic importer workflow.
 
 The release target is macOS Apple Silicon. Other native platforms remain unverified and are outside this release gate.
 
@@ -41,7 +41,7 @@ The release target is macOS Apple Silicon. Other native platforms remain unverif
 - [x] Initialize editable home and error pages with [optional site assignments](07-project-configuration.md#77-configuration-schema). Existing projects keep their routes.
 - [x] Validate assignments, write `index.html` and `404.html`, and keep the error page out of the sitemap and search index.
 - [x] Serve the configured error page for unknown page URLs with HTTP 404. [Production hosting](../CONVENTIONS.md#website-404-page) remains the project's responsibility.
-- [ ] Verify a public 2.2.0 installation and its commit-bound Docker image before updating the Quick Start pin.
+- [x] Verify the [2.2.0 Quick Start pin](../README.md#quick-start-shorty-220) with an anonymous HTTPS installation and its commit-bound Docker image.
 
 ## Phase 0 — Architecture foundation
 
