@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="2172" height="724" viewBox="0 0 2172 724" role="img" aria-labelledby="title description" font-family="Arial, Helvetica, sans-serif">
+<title id="title">Shorty Core — From components to a responsive website</title>
+<desc id="description">Shorty Core combines a header, page intro and project cards into the Studio North website, shown on desktop and mobile. Each component is labelled Twig, SCSS and JSON.</desc>
+<defs>
+<g id="window">
+      <rect x="0" y="59" width="776" height="607" fill="none" stroke="#000" stroke-width="3"/>
+      <path d="M0 101.5h776" stroke="#000" stroke-width="3"/>
+      <circle cx="36" cy="80" r="7.5"/>
+      <circle cx="62" cy="80" r="7.5"/>
+      <circle cx="88" cy="80" r="7.5"/>
+    </g>
+    <pattern id="concrete" patternUnits="userSpaceOnUse" width="63" height="46" patternTransform="skewY(-31)">
+      <path fill="#dedede" d="M0 0h63v46H0z"/>
+      <circle cx="17" cy="11" r="1.8" fill="#505050"/>
+      <circle cx="47" cy="36" r="1.4" fill="#555"/>
+      <circle cx="10" cy="33" r=".9" fill="#999"/>
+      <circle cx="54" cy="14" r=".9" fill="#999"/>
+    </pattern>
+    <pattern id="side" patternUnits="userSpaceOnUse" width="46" height="46" patternTransform="skewY(34)">
+      <path fill="#999" d="M0 0h46v46H0z"/>
+      <circle cx="13" cy="14" r="1.8" fill="#222"/>
+      <circle cx="35" cy="37" r="1.5" fill="#333"/>
+    </pattern>
+    <clipPath id="facade"><path d="M280 175h506.5v295H280z"/></clipPath>
+    <g id="caption" stroke="#888" stroke-width="11">
+      <path d="M0 620h189M0 639h145"/>
+    </g>
+    <g id="arrow" fill="none" stroke="#000" stroke-width="6" stroke-linejoin="round">
+      <path d="M0 362h58m-13-14 13 14-13 14"/>
+    </g>
+    
+<g id="mountain">
+      <path d="M0 0h228v108H0z" fill="#e8e8e8"/>
+      <path d="M0 78l65-27 53 7 30-12 38 23 14-5 28 12v32H0z" fill="#9c9c9c"/>
+      <circle cx="183" cy="26.5" r="18.5" fill="#d71920"/>
+      <path d="M0 66l87-49 90 68 51 23H0z" fill="#0c0c0c"/>
+      <path d="M87 20l-4 12 1 11-16 24 22-12 71 40-28-33 4-1z" fill="#fff"/>
+    </g>
+    
+<g id="logo"><path d="M50 153l27-35 13 17-14 18zM80 153l25-32 23 32z"/>
+    </g>
+<g id="header"><use xlink:href="#logo"/><path d="M515 136h58m34 0h58m34 0h58" stroke="#888" stroke-width="11"/>
+    </g>
+<g id="building"><g clip-path="url(#facade)">
+      <path d="M290 459l162-69v90H290z" fill="#181818"/>
+      <path d="M290 480v-22l158-66v88h-16v-43l-112 43z" fill="url(#concrete)" stroke="#000" stroke-width="2"/>
+      <path d="M405 396l260-152 124 78v154H449v-64z" fill="#222" stroke="#000" stroke-width="2.4"/>
+      <path d="M468 386l188-102 133 75v118H468z" fill="#0c0c0c" stroke="#000" stroke-width="3"/>
+      <path d="M560 411q17-61 91-91v54z" fill="#bcbcbc"/>
+      <path d="M468 385v86m51-111v67m41-89v72m43-95v80m50-108v88m52-61v46" stroke="#777" stroke-width="3"/>
+      <path d="M519 382v41m41-65v49m43-73v52m50-74v57" stroke="#fff" stroke-width="3"/>
+      <path d="M405 347l260-163 124 85v58l-124-77-260 146z" fill="url(#concrete)" stroke="#000" stroke-width="2.5"/>
+      <path d="M665 184l124 85v58l-124-77z" fill="url(#side)" stroke="#000" stroke-width="2.3"/>
+      <path d="M478 442l260-112 51 31v117h-51v-54l-178 54h-82z" fill="url(#concrete)" stroke="#111" stroke-width="2.2"/>
+      <path d="M738 330l51 31v117h-51z" fill="url(#side)" stroke="#111" stroke-width="2.2"/>
+    </g>
+
+    </g>
+<g id="hero"><text x="47" y="265" font-size="63" font-weight="700" textLength="379" lengthAdjust="spacingAndGlyphs" stroke="#000" stroke-width="2">Studio North</text>
+    <path d="M50 305h307M50 334h258M50 363h208" stroke="#858585" stroke-width="12"/>
+    <path d="M50 397h158v37H50z" fill="#d71920"/>
+
+    <use xlink:href="#building"/></g>
+<g id="cards"><use xlink:href="#mountain" x="34" y="492"/><g transform="translate(288 492)">
+      <path d="M0 0h228v108H0z" fill="#e8e8e8"/>
+      <path d="M0 61l22-7 32 10 50-8 43 14 21-7 14 6 22-14 24 13v40H0z" fill="#aaa"/>
+      <circle cx="153" cy="32" r="18.5" fill="#d71920"/>
+      <path d="M0 79l44-12 23-14 15 6 27-22 31 30 14-3 36 24 38 12v8H0z" fill="#0c0c0c"/>
+      <path d="M37 88l30-32 14 6-29 25 3-6zm50 7 21-30-2-9 4-15 31 34-17-3 3 13-12-4zm56-25 10-4 10 15z" fill="#fff"/>
+    </g>
+    <g transform="translate(542 492)">
+      <path d="M0 0h228v108H0z" fill="#e8e8e8"/>
+      <path d="M0 59l24-7 12 1 21-11 38 12 50 4 24 5 38-9 21 6v48H0z" fill="#999"/>
+      <circle cx="187" cy="30" r="18.5" fill="#d71920"/>
+      <path d="M0 84l92-31 40-21 54 35 13-2 29 14v29H0z" fill="#0c0c0c"/>
+      <path d="M43 98l100-27-12-5-21-2 28-12-3-7 51 27-55 13-16 14z" fill="#fff"/>
+    </g>
+    <use xlink:href="#caption" x="34"/><use xlink:href="#caption" x="288"/><use xlink:href="#caption" x="542"/>
+  </g>
+
+  
+</defs>
+<rect width="2172" height="724" fill="white"/>
+<g transform="translate(18 61)">
+<rect width="763" height="138" fill="white" stroke="black" stroke-width="3"/>
+<g transform="translate(29 52)"><circle cy="0" r="4.3"/><circle cx="16" cy="0" r="4.3"/><circle cy="17" r="4.3"/><circle cx="16" cy="17" r="4.3"/><circle cy="34" r="4.3"/><circle cx="16" cy="34" r="4.3"/></g>
+<text x="74" y="63" font-weight="700" font-size="35">Header</text>
+<text x="74" y="102" font-size="24" font-weight="700" fill="#535353">Twig · SCSS · JSON</text>
+<path d="M326 0V138" stroke="black" stroke-width="2"/></g><g transform="translate(18 226)">
+<rect width="763" height="222" fill="white" stroke="black" stroke-width="3"/>
+<g transform="translate(29 94)"><circle cy="0" r="4.3"/><circle cx="16" cy="0" r="4.3"/><circle cy="17" r="4.3"/><circle cx="16" cy="17" r="4.3"/><circle cy="34" r="4.3"/><circle cx="16" cy="34" r="4.3"/></g>
+<text x="74" y="105" font-weight="700" font-size="35">Page intro</text>
+<text x="74" y="144" font-size="24" font-weight="700" fill="#535353">Twig · SCSS · JSON</text>
+<path d="M326 0V222" stroke="black" stroke-width="2"/></g><g transform="translate(18 475)">
+<rect width="763" height="188" fill="white" stroke="black" stroke-width="3"/>
+<g transform="translate(29 77)"><circle cy="0" r="4.3"/><circle cx="16" cy="0" r="4.3"/><circle cy="17" r="4.3"/><circle cx="16" cy="17" r="4.3"/><circle cy="34" r="4.3"/><circle cx="16" cy="34" r="4.3"/></g>
+<text x="74" y="88" font-weight="700" font-size="35">Project cards</text>
+<text x="74" y="127" font-size="24" font-weight="700" fill="#535353">Twig · SCSS · JSON</text>
+<path d="M326 0V188" stroke="black" stroke-width="2"/></g>
+<use xlink:href="#header" transform="translate(347 59) scale(.53)"/>
+<use xlink:href="#hero" transform="translate(347 163) scale(.53)"/>
+<use xlink:href="#cards" transform="translate(347 268) scale(.53)"/>
+<use xlink:href="#arrow" x="807"/>
+  <rect x="884" y="251" width="404" height="222"/>
+  <g fill="#fff" stroke="#fff" font-weight="700">
+    <text x="918" y="357" font-size="84" textLength="270" lengthAdjust="spacingAndGlyphs" stroke-width="3.5">Shorty</text>
+    <text x="916" y="433" font-size="80" stroke-width="2.5">Core</text>
+  </g>
+  <use xlink:href="#arrow" x="1307"/>
+
+  
+<g transform="translate(1375 0) scale(.883)">
+<use xlink:href="#window" x="12"/><path d="M12 169h776" stroke="#000" stroke-width="2.7"/>
+<use xlink:href="#header"/><use xlink:href="#hero"/><use xlink:href="#cards"/></g>
+<g transform="translate(1919 231)">
+<rect x="-9" y="-9" width="247" height="466" rx="33" fill="white"/>
+<rect width="229" height="448" rx="24" stroke="black" stroke-width="6" fill="white"/>
+<use xlink:href="#logo" transform="translate(-1 -37) scale(.48)"/>
+<path d="M180 20h28m-28 9h28m-28 9h28M2 54h225" stroke="black" stroke-width="3"/>
+<text x="18" y="100" font-size="31" font-weight="700" stroke="black" stroke-width=".75">Studio North</text>
+<path d="M19 122h163M19 136h124" stroke="#888" stroke-width="6"/>
+<rect x="19" y="151" width="77" height="19" fill="#d71920"/>
+<use xlink:href="#building" transform="translate(-111 102) scale(.428)"/>
+<use xlink:href="#mountain" transform="translate(18 317) scale(.845)"/>
+<path d="M18 422h136" stroke="#888" stroke-width="6"/>
+</g></svg>
