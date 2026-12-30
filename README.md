@@ -4,7 +4,7 @@
 
 **An AI-assisted, component-based, CMS-independent frontend development platform.**
 
-![Shorty Core combines reusable Twig, SCSS and JSON components into a responsive website for desktop and mobile devices.](docs/assets/shorty-core-overview.svg)
+![Shorty Core combines Header, Hero and Booking components into the responsive nordost website.](docs/assets/shorty-core-overview.svg)
 
 Shorty gives developers and their AI agents a shared way to build, review, and hand off reusable frontends. Use the same component model for projects that will be integrated into a CMS or backend and for standalone static websites. Shorty Core also works with a fully manual workflow.
 
